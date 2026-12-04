@@ -85,8 +85,14 @@ public:
     // 判断层对象是否被禁止显示
     bool isLayerToolDisabled(const UiLayerTool *layerTool) const;
 
-    bool eventFilter(QObject *obj, QEvent *event) override;      // 单点过滤器, 替换原全局单例
-    bool dispatchEvent(UiLayerTool *layerTool, QEvent *event);   // 对应原 LayerManager::eventFilter(UiLayerTool*, QEvent*)
+    // 单点事件过滤器（安装到 imageViewer 这个 QWidget 上，替换原全局单例）。
+    // 重要：控件级过滤器只能收到"鼠标按键按下/拖动"这类事件；
+    //       对于"未按任何键的 MouseMove"（即悬停），Qt 仅在控件开启 mouseTracking 时
+    //       才会把事件送进 notify_helper，进而调用控件级事件过滤器。
+    //       因此 initialize(QWidget*) 中必须同时 setMouseTracking(true)，否则悬停失效。
+    bool eventFilter(QObject *obj, QEvent *event) override;
+    // 广播派发到具体 UiLayerTool（对应原 listeners_ 回调派发）
+    bool dispatchEvent(UiLayerTool *layerTool, QEvent *event);
 
     // 注册初始任务
     void setInitializingTask(UiLayerTool *task);
@@ -149,6 +155,9 @@ private:
     friend class UiLayerTool;
     class Impl;
     std::unique_ptr<Impl> impl_;
+
+    // 定向事件投递（等价原 listeners_ 回调派发）：remove()/close() 时向目标 layerTool 发送 QEvent::Close。
+    // 与 eventFilter(QObject*,QEvent*) 的区别：此处为单目标、不做焦点门控。
     bool eventFilter(UiLayerTool *layerTool, QEvent *event);
 };
 #endif

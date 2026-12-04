@@ -55,12 +55,12 @@ class UiRoiFullImage::Impl {
 public:
     Impl(UiRoiFullImage *thiz) : thiz_(thiz) {}
 
-    UiRoiFullImage                 *thiz_;
-    std::shared_ptr<RoiFullImage>   data_;                  // 数据对象
-    std::shared_ptr<QPointF>        selectStart_;           // 选择开始位置(相对于父窗口的位置)
-    QPointF                         selectEnd_;             // 选择结束位置(相对于父窗口的位置)
-    EventHolder                     eventHolder_;           // 数据绑定句柄
-    EventHolder                     eventHolder2_;          // 事件句柄
+    UiRoiFullImage                     *thiz_;
+    std::shared_ptr<RoiFullImage>       data_;              // 数据对象
+    std::shared_ptr<QPointF>            selectStart_;       // 选择开始位置(相对于父窗口的位置)
+    QPointF                             selectEnd_;         // 选择结束位置(相对于父窗口的位置)
+    EventHolder                         eventHolder_;       // 数据绑定句柄
+    EventHolder                         eventHolder2_;      // 事件句柄
 
     // 平移状态缓存(拖拽开始时记录, 避免每帧重复计算)
     QSizeF                          imageOriginalSize_;     // 进入平移时的图像尺寸快照
@@ -185,7 +185,7 @@ void UiRoiFullImage::runMoving(const QPointF &startPos) {
 // ============================================================
 // handleDraggingEvents: 视图平移中(原 runMoving 的 doWhile 循环体)
 // ============================================================
-bool UiRoiFullImage::handleDraggingEvents(QEvent *event) {
+bool UiRoiFullImage::handleDraggingEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -322,7 +322,7 @@ void UiRoiFullImage::runMove() {
     m_state = FullImageState::Idle;
 }
 
-bool UiRoiFullImage::handleMoveEvents(QEvent *event) {
+bool UiRoiFullImage::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
     ImageController *imageController = layerManager->imageController();
@@ -752,8 +752,8 @@ void UiRoiFullImage::runEdit() {
 // ============================================================
 bool UiRoiFullImage::handleEvent(QEvent *event) {
     switch (m_state) {
-        case FullImageState::Idle:            return handleMoveEvents(event);           // runMove / handleDraggingEventshandleDraggingEvents
-        case FullImageState::DraggingMove:    return handleDraggingEvents(event);       // runMoving
+        case FullImageState::Idle:            return handleMoveEvent(event);           // runMove / handleDraggingEventshandleDraggingEvents
+        case FullImageState::DraggingMove:    return handleDraggingEvent(event);       // runMoving
         case FullImageState::WaitForBoxStart: return handleSelectImageArea(event);      // runSelectImageArea
         case FullImageState::DraggingBox:     return handleSelectingImageArea(event);   // runSelectingImageArea
         default:                              return false;

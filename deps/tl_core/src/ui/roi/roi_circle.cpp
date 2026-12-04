@@ -1050,22 +1050,22 @@ bool UiRoiCircle::handleEditEvents(QEvent *event) {
 
         /* -------------------- DraggingMove: 整体移动 -------------------- */
         case CircleState::DraggingMove: {
-            return handleMove(event);
+            return handleMoveEvent(event);
         }
 
         /* -------------------- DraggingRotate: 旋转 -------------------- */
         case CircleState::DraggingRotate: {
-            return handleRotate(event);
+            return handleRotateEvent(event);
         }
 
         /* -------------------- DraggingResize: 拉伸内外圆 -------------------- */
         case CircleState::DraggingResize: {
-            return handleResize(event);
+            return handleResizeEvent(event);
         }
 
         /* -------------------- DraggingPie: 拖拽扇形端点 -------------------- */
         case CircleState::DraggingPie: {
-            return handleDragPie(event);
+            return handleDragPieEvent(event);
         }
 
         default: {
@@ -1098,7 +1098,7 @@ void UiRoiCircle::runDragPie(int pieIndex) {
 //   pieIndex==0: 拖拽 0 度端, 整体旋转(radian_ 改变, pieRadian_ 同步旋转补偿)
 //   pieIndex==1: 拖拽 pieRadian 端, 仅改变扇形角
 // ============================================================
-bool UiRoiCircle::handleDragPie(QEvent *event) {
+bool UiRoiCircle::handleDragPieEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = this->layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1158,7 +1158,7 @@ void UiRoiCircle::runRotate() {
 }
 
 // handleRotate: 旋转事件处理 —— 移动更新角度, 释放结束
-bool UiRoiCircle::handleRotate(QEvent *event) {
+bool UiRoiCircle::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1211,7 +1211,7 @@ void UiRoiCircle::runMove(const cv::Point2f &centerOffset) {
 }
 
 // handleMove: 移动事件处理 —— 移动更新圆心, 释放结束
-bool UiRoiCircle::handleMove(QEvent *event) {
+bool UiRoiCircle::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = this->layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1264,7 +1264,7 @@ void UiRoiCircle::runResize(const Qt::CursorShape &mouseDirection, bool isOnOute
 // ==================================================
 // 接口5: 进入内外边框缩放状态(对应原Promise版本runResize)
 // ==================================================
-bool UiRoiCircle::handleResize(QEvent *event) {
+bool UiRoiCircle::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 

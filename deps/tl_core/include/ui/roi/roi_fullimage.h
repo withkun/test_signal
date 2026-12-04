@@ -47,6 +47,13 @@ public:
     void initialize();
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
+    // 运行状态机
+    void runMove();                                 // 移动状态
+    void runSelectImageArea();                      // 框选缩放: 等待起点
+
+    // 调整中心点以避免缩放或移动出界
+    static QPointF adjustZoomCenter(const QPointF &center, double zoom);
+
     // ============================================================
     // 事件处理入口
     // 全图 ROI 的事件处理与具体 ROI 不同: 不参与基类按 m_mode 的
@@ -54,12 +61,6 @@ public:
     // 因此两个标准 handler 固定返回 false(保留重写以符合接口规范).
     // ============================================================
     bool handleEvent(QEvent *event) override;
-
-    void runMove();                                 // 移动状态
-    void runSelectImageArea();                      // 框选缩放: 等待起点
-
-    // 调整中心点以避免缩放或移动出界
-    static QPointF adjustZoomCenter(const QPointF &center, double zoom);
 
 private:
     bool isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) override;
@@ -74,10 +75,10 @@ private:
 
     QPointF oldWidgetToImage(const QPointF &pos) const;
 
-    bool handleMoveEvents(QEvent *event);           // bool handleEventIdle(QEvent *event);
-    bool handleDraggingEvents(QEvent *event);       // bool handleEventDraggingMove(QEvent *event);
-    bool handleSelectImageArea(QEvent *event);      // bool handleEventWaitForBoxStart(QEvent *event);
-    bool handleSelectingImageArea(QEvent *event);   // bool handleEventDraggingBox(QEvent *event);
+    bool handleMoveEvent(QEvent *event);
+    bool handleDraggingEvent(QEvent *event);
+    bool handleSelectImageArea(QEvent *event);
+    bool handleSelectingImageArea(QEvent *event);
 
     // 全图 ROI 状态: 与具体 ROI 的 Initializing/Editing 两态无关, 独立维护
     enum class FullImageState {

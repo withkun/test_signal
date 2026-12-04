@@ -61,16 +61,18 @@ public:
     void runResize(Qt::WindowFrameSection edge, const Qt::CursorShape &mouseDirection); // 尺寸拉伸状态
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
+private:
     // ---- 事件处理接口(handle 开头, 在 switch(m_state) 中被分发) ----
     bool handleInitEvents(QEvent *event) override;
     bool handleEditEvents(QEvent *event) override;
-    bool handleMove(QEvent *event);
-    bool handleRotate(QEvent *event);
-    bool handleResize(QEvent *event);
 
     // ---- 创建成功/失败兜底函数 ----
     void cancelInit();          // 创建失败: remove ROI
     void finishInit();          // 创建成功: trigger kInit → runEdit
+
+    bool handleMoveEvent(QEvent *event);
+    bool handleRotateEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 
     // ---- 状态枚举 ----
     enum class LabelAreaState {

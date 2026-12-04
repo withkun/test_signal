@@ -791,13 +791,13 @@ bool UiRoiEllipse::handleEditEvents(QEvent *event) {
         }
 
         case EllipseState::DraggingMove: {
-            return handleMove(event);
+            return handleMoveEvent(event);
         }
         case EllipseState::DraggingRotate: {
-            return handleRotate(event);
+            return handleRotateEvent(event);
         }
         case EllipseState::DraggingResize: {
-            return handleResize(event);
+            return handleResizeEvent(event);
         }
 
         default: {
@@ -820,7 +820,7 @@ void UiRoiEllipse::runRotate() {
 // 原始公式: radian = atan2(pos - center) + atan2(y, x)
 // (x,y 是旋转柄相对中心的偏移: x=rx²/√(rx²+ry²), y=ry²/√(rx²+ry²))
 // ============================================================
-bool UiRoiEllipse::handleRotate(QEvent *event) {
+bool UiRoiEllipse::handleRotateEvent(QEvent *event) {
     // 旋转状态
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
@@ -881,7 +881,7 @@ void UiRoiEllipse::runMove() {
 // handleMove: 移动事件处理
 // 原始实现: center 直接跟随鼠标(简单实现, center = qt2cv(pos))
 // ============================================================
-bool UiRoiEllipse::handleMove(QEvent *event) {
+bool UiRoiEllipse::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -938,7 +938,7 @@ void UiRoiEllipse::runResize(const Qt::CursorShape &mouseDirection) {
 //   SizeVerCursor: 仅拉伸 y 轴, x 保持在椭圆上
 //   其他(对角线方向): 原始代码 default 分支留空(同比例拉伸由用户直观控制, 但源码没实现, 原样保留)
 // ============================================================
-bool UiRoiEllipse::handleResize(QEvent *event) {
+bool UiRoiEllipse::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 

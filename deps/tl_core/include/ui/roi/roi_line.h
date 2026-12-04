@@ -56,8 +56,11 @@ public:
     void runInitialize() override;      // 初始状态, 自由绘制
     void runEdit() override;            // 绘制完可编辑状态
 
+    void runMove(const QPointF &startPos);  // 移动状态
+    void runResize(DataProperty<cv::Point2f> &resizePoint);
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
+private:
     bool handleInitEvents(QEvent *event) override;
     bool handleEditEvents(QEvent *event) override;
 
@@ -66,12 +69,8 @@ public:
     void finishInit();                  // 创建成功兜底(trigger kInit → runEdit)
 
     // ---- 移动 ----
-    void runMove(const QPointF &startPos);  // 移动状态
-    bool handleMove(QEvent *event);
-
-    // ---- 端点拉伸 ----
-    void runResize(DataProperty<cv::Point2f> &resizePoint);
-    bool handleResize(QEvent *event);
+    bool handleMoveEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 
     // ---- 状态枚举 ----
     enum class LineState {
@@ -90,5 +89,4 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
-
 #endif

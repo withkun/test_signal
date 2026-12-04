@@ -811,13 +811,13 @@ bool UiRoiLabelArea::handleEditEvents(QEvent *event) {
             return true;
         }
         case LabelAreaState::DraggingMove: {
-            return handleMove(event);
+            return handleMoveEvent(event);
         }
         case LabelAreaState::DraggingRotate: {
-            return handleRotate(event);
+            return handleRotateEvent(event);
         }
         case LabelAreaState::DraggingResize: {
-            return handleResize(event);
+            return handleResizeEvent(event);
         }
         default: {
             return false;
@@ -840,7 +840,7 @@ void UiRoiLabelArea::runRotate() {
 // handleRotate: 旋转事件处理
 //   公式: radian = atan2(pos-center) + atan2(height, width)
 // ====================================================================
-bool UiRoiLabelArea::handleRotate(QEvent *event) {
+bool UiRoiLabelArea::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -894,7 +894,7 @@ void UiRoiLabelArea::runMove() {
 // ====================================================================
 // handleMove: 移动拖拽事件处理
 // ====================================================================
-bool UiRoiLabelArea::handleMove(QEvent *event) {
+bool UiRoiLabelArea::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -957,7 +957,7 @@ void UiRoiLabelArea::runResize(Qt::WindowFrameSection edge, const Qt::CursorShap
 // ====================================================================
 // handleResize: 拉伸事件处理
 // ====================================================================
-bool UiRoiLabelArea::handleResize(QEvent *event) {
+bool UiRoiLabelArea::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 

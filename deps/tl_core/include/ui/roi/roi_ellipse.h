@@ -56,27 +56,11 @@ public:
 
     // ---- 创建主循环 ----
     void runInitialize() override; // 初始状态, 自由绘制
-    bool handleInitEvents(QEvent *event) override;
-    void cancelInit();
-    void finishInit();
-
-    // ---- 编辑主循环 ----
     void runEdit() override;       // 绘制完可编辑状态
-    bool handleEditEvents(QEvent *event) override;
 
-    // ---- 旋转 ----
-    void runRotate();                      // 旋转状态
-    bool handleRotate(QEvent *event);
-
-    // ---- 移动 ----
     void runMove();                        // 移动状态
-    bool handleMove(QEvent *event);
-
-    // ---- 尺寸拉伸 ----
+    void runRotate();                      // 旋转状态
     void runResize(const Qt::CursorShape &mouseDirection); // 尺寸拉伸状态
-    bool handleResize(QEvent *event);
-
-    // ---- 右键菜单 ----
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
@@ -93,5 +77,15 @@ private:
         DraggingResize,    // 编辑: 拉伸长/短轴
     };
     EllipseState     m_state = EllipseState::Idle;
+
+    bool handleInitEvents(QEvent *event) override;
+    bool handleEditEvents(QEvent *event) override;
+
+    void cancelInit();
+    void finishInit();
+
+    bool handleMoveEvent(QEvent *event);
+    bool handleRotateEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 };
 #endif

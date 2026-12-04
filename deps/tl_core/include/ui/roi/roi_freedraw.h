@@ -53,27 +53,18 @@ public:
     bool isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) override;
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
-    // ---------- 初始化阶段 ----------
+    // 运行状态机
     void runInitialize() override;                                 // 初始状态, 自由绘制
-    bool handleInitEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
-    void cancelInit();                                             // 创建失败兜底
-    void finishInit();                                             // 创建成功兜底
-
-    // ---------- 编辑阶段 ----------
     void runEdit() override;                                       // 绘制完可编辑状态
-    bool handleEditEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
 
     // ---------- 移动(含整体平移 / 质心旋转, 由 moveType_ 切换)----------
     void runMove(const QPointF &mousePos);                         // 状态初始化
-    bool handleMove(QEvent *event);                                // 事件处理
-
-    // ---------- 单顶点拉伸 ----------
     void runResize(const QPointF &mousePos, size_t cornerIndex);   // 状态初始化
-    bool handleResize(QEvent *event);                              // 事件处理
 
     void runCornerContextMenu(const QPointF &mousePos, size_t cornerIndex);  // 点击连接点时的弹出菜单处理
     void runBorderContextMenu(const QPointF &mousePos, size_t startIndex, size_t endIndex); // 点击边框的弹出菜单处理
 
+private:
     // 数据get/set
     void setPoint(size_t offset, const QPointF &point);
     void insertPoint(size_t offset, const QPointF &point);
@@ -91,10 +82,18 @@ public:
     };
     FreeDrawState m_state = FreeDrawState::Idle;
 
+    bool handleInitEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
+    bool handleEditEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
+
+    void cancelInit();                                             // 创建失败兜底
+    void finishInit();                                             // 创建成功兜底
+
+    bool handleMoveEvent(QEvent *event);                                // 事件处理
+    bool handleResizeEvent(QEvent *event);                              // 事件处理
+
 private:
     friend struct EXPORTED RoiFreeDraw;
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
-
 #endif

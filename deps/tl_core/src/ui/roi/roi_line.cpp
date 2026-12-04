@@ -701,7 +701,7 @@ void UiRoiLine::runMove(const QPointF &startPos) {
 //   MouseMove: start = initStart + diff, end = initEnd + diff, notifyMove
 //   Release:  收尾 releaseMouse + notifyMove, 回到 Idle
 // ============================================================
-bool UiRoiLine::handleMove(QEvent *event) {
+bool UiRoiLine::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -749,7 +749,7 @@ void UiRoiLine::runResize(DataProperty<cv::Point2f> &resizePoint) {
 //   MouseMove: 直接把被拉伸端点赋值为当前鼠标位置, notifyMove
 //   Release:  收尾 releaseMouse + notifyMove, 回到 Idle
 // ============================================================
-bool UiRoiLine::handleResize(QEvent *event) {
+bool UiRoiLine::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 

@@ -6,8 +6,6 @@
 #include <QMainWindow>
 
 
-#define PM_WEAK_LISTENER
-
 class LayerManager::Impl {
 public:
     Impl(LayerManager *thiz)
@@ -17,39 +15,6 @@ public:
     LayerManager *thiz_;
 
     void setImageController();
-
-    // 分发到某个UiLayerTool对象的回调函数支持
-    struct Listener {
-        std::function<bool(UiLayerTool *, QEvent *)> cb_;
-        using Listeners = std::multimap<std::pair<UiLayerTool *, QEvent::Type>, std::shared_ptr<Listener>>;
-        Listeners::iterator self_;
-    };
-
-    //void clearLoopTask();
-
-    // 各UiLayerTool组件的事件监听器
-    Listener::Listeners listeners_;
-
-#ifndef PM_WEAK_LISTENER
-    // UiLayerTool事件监听器的延后删除缓存
-    struct ListenersIteratorCompare {
-        bool operator()(const std::weak_ptr<Listener> &left, const std::weak_ptr<Listener> &right) const {
-            return left.owner_before(right);
-        }
-    };
-    std::set<std::weak_ptr<Listener>, ListenersIteratorCompare> removeLaters_;
-
-    // eventFilter 嵌套层级
-    std::atomic<int> eventFilterRecursiveCount_;
-#endif
-
-    // 从全局事件中截取
-    using GlobalListenerItr = std::weak_ptr<promise::PromiseEventListener>;
-    GlobalListenerItr listenerHoverMove_;
-    GlobalListenerItr listenerMouseMove_;
-    GlobalListenerItr listenerMouseButtonPress_;
-    GlobalListenerItr listenerMouseButtonRelease_;
-    GlobalListenerItr listneerMouseButtonDblClick_;
 
     VMap<std::shared_ptr<UiLayerTool>> layerTools_;     // UiLayerTool列表(key为层名，允许重复)
 
@@ -62,7 +27,7 @@ public:
     QSize               imageSize_;                     // 当选用painter_时，指定原始图像的大小（以便和OSD/ROI坐标对齐）
     QSizeF              painterSize_;                   // 当选用painter_时，绘图区域的大小
 
-    int                 updateCount_;
+    int                 updateCount_{0};
     std::chrono::steady_clock::time_point updateTime_;  // 上一次更新时间
     QExTimerHandler     deferUpdateTimer_;              // 延迟更新
 
@@ -82,59 +47,12 @@ public:
     ColorManager        colorManager_;
 };
 
+// 定向事件投递：等价原 listeners_ 回调派发，直接转发到目标 UiLayerTool。
+// 供 remove()/close() 发送 QEvent::Close 使用；不做焦点门控，保证正在拖拽的 ROI 也能收到。
 bool LayerManager::eventFilter(UiLayerTool *layerTool, QEvent *event) {
+    if (layerTool == nullptr || event == nullptr) return false;
 
-#ifndef PM_WEAK_LISTENER
-    impl_->eventFilterRecursiveCount_.fetch_add(1);
-
-    std::pair<UiLayerTool *, QEvent::Type> key = { layerTool, event->type() };
-
-    // may not safe if one handler is removed by other ?
-    std::list<Impl::Listener::Listeners::iterator> itrs;
-    for (Impl::Listener::Listeners::iterator itr = impl_->listeners_.lower_bound(key);
-        itr != impl_->listeners_.end() && key == itr->first; ++itr) {
-        itrs.push_back(itr);
-    }
-    for (Impl::Listener::Listeners::iterator itr : itrs) {
-        if (!impl_->focusedLayerTool_ || impl_->focusedLayerTool_.get() == itr->first.first) {
-            itr->second->cb_(layerTool, event);
-        }
-    }
-
-    int value = impl_->eventFilterRecursiveCount_.fetch_sub(1);
-
-    if (value <= 1) {
-        for (const std::weak_ptr<Impl::Listener> &listener : impl_->removeLaters_) {
-            auto sListener = listener.lock();
-            if(sListener)
-                impl_->listeners_.erase(sListener->self_);
-        }
-        impl_->removeLaters_.clear();
-    }
-
-#else
-
-    std::pair<UiLayerTool *, QEvent::Type> key = { layerTool, event->type() };
-
-    // may not safe if one handler is removed by other ?
-    std::list<std::weak_ptr<Impl::Listener>> listeners;
-    for (Impl::Listener::Listeners::iterator itr = impl_->listeners_.lower_bound(key);
-        itr != impl_->listeners_.end() && key == itr->first; ++itr) {
-
-        if (!impl_->focusedLayerTool_ || impl_->focusedLayerTool_.get() == itr->first.first) {
-            listeners.push_back(itr->second);
-        }
-    }
-    for (const std::weak_ptr<Impl::Listener> &listener: listeners) {
-        auto sListener = listener.lock();
-        if (sListener) {
-            sListener->cb_(layerTool, event);
-        }
-    }
-
-#endif
-
-    return false;
+    return layerTool->handleEvent(event);
 }
 
 LayerManager::LayerManager()
@@ -144,9 +62,6 @@ LayerManager::LayerManager()
     impl_->painter_ = nullptr;
     impl_->imageController_ = nullptr;
     impl_->isEditable_ = true;
-#ifndef PM_WEAK_LISTENER
-    impl_->eventFilterRecursiveCount_ = 0;
-#endif
     impl_->isRemoving_ = false;
 
     auto updateWidget = [=]() {
@@ -161,7 +76,6 @@ LayerManager::LayerManager()
 
 LayerManager::~LayerManager() {
     close();
-    //clearLoopTask();
 
     // 先保存到临时变量，再清除 layerTools_
     // 避免内部的layerTool析构时，再次调用到layerTools_结构
@@ -180,7 +94,25 @@ void LayerManager::initialize(QWidget *widget) {
     impl_->widget_ = widget;
     impl_->setImageController();
 
-    LOG_INFO("===> installEventFilter: {}", (void *)this);
+    // ============================ 方案 B 关键修复 ============================
+    // 原始实现把 PromiseEventFilter 单例安装到 QApplication 上，属于"应用级事件过滤器"。
+    // 重构后改为把 this 安装到 imageViewer 上，属于"控件级事件过滤器"。
+    //
+    // Qt 在分发鼠标移动事件时（见 QApplication::notify 的 MouseMove 分支）：
+    //   若 (控件未开启 mouseTracking && 无按键 && 事件为 MouseMove)
+    //       则只调用 sendThroughApplicationEventFilters()，
+    //       不调用 notify_helper() —— 而控件级过滤器恰好在 notify_helper 内部被触发。
+    //   否则走 notify_helper()，控件级过滤器可正常收到。
+    //
+    // 因此：控件级过滤器对"未按任何键的 MouseMove"（悬停）默认收不到，
+    //       只有当鼠标按下（buttons() != 0）时才会收到。
+    //       实测表现即为"悬停时一律 ArrowCursor，只有按下才切换光标"。
+    //
+    // 修复：给 imageViewer 开启鼠标跟踪，使无按键的 MouseMove 也进入 notify_helper，
+    //       控件级过滤器即可收到悬停事件，恢复"悬停即更新光标"的原始行为。
+    impl_->widget_->setMouseTracking(true);
+    // =======================================================================
+
     impl_->widget_->installEventFilter(this);
 }
 
@@ -266,10 +198,8 @@ void LayerManager::update() {
 }
 
 bool LayerManager::eventFilter(QObject *obj, QEvent *event) {
-    // 单点过滤器，替换原全局单例
-    LOG_INFO("===> eventFilter QObject: {}, Widget: {}", (void *)obj, (void *)impl_->widget_);
+    // 单点控件级过滤器：仅处理本控件（imageViewer）的事件
     if (obj != impl_->widget_) {
-        LOG_INFO("===> QObject::eventFilter(obj, event)");
         return QObject::eventFilter(obj, event);
     }
 
@@ -301,8 +231,9 @@ bool LayerManager::eventFilter(QObject *obj, QEvent *event) {
 
 bool LayerManager::dispatchEvent(UiLayerTool *layerTool, QEvent *event) {
     // 对应原 LayerManager::eventFilter(UiLayerTool*, QEvent*)
-    if (impl_->focusedLayerTool_ && impl_->focusedLayerTool_.get() != layerTool){
-        LOG_INFO("===> focusedLayerTool: {}", (void *)layerTool);
+    if (layerTool == nullptr || event == nullptr) return false;
+
+    if (impl_->focusedLayerTool_ && impl_->focusedLayerTool_.get() != layerTool) {
         return false;                              // 焦点门控: 有焦点时只投递给它
     }
     return layerTool->handleEvent(event);          // 转发到具体 ROI

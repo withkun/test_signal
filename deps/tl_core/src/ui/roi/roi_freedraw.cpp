@@ -967,7 +967,7 @@ void UiRoiFreeDraw::runMove(const QPointF &mousePos) {
     m_state = FreeDrawState::DraggingMove;
 }
 
-bool UiRoiFreeDraw::handleMove(QEvent *event) {
+bool UiRoiFreeDraw::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1042,7 +1042,7 @@ void UiRoiFreeDraw::runResize(const QPointF &mousePos, size_t cornerIndex) {
     m_state = FreeDrawState::DraggingResize;
 }
 
-bool UiRoiFreeDraw::handleResize(QEvent *event) {
+bool UiRoiFreeDraw::handleResizeEvent(QEvent *event) {
     // 尺寸拉伸状态
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;

@@ -131,25 +131,25 @@ public:
     // 一些通用的绘制办法
     // 画旋转柄
     void drawRotateHandler(QPainter &qp,
-        const QPointF &rotateCenter,
-        const QColor &color,
-        bool isSetPen = true, /* 是否需要设置画笔 */
-        double radian = - M_PI / 4);
+                           const QPointF &rotateCenter,
+                           const QColor &color,
+                           bool isSetPen = true, /* 是否需要设置画笔 */
+                           double radian = -M_PI / 4);
     // 画箭头线
     void drawArrow(QPainter &qp,
-        const QPointF &start,
-        const QPointF &end,
-        const QColor &color,
-        float arrowSize = 8, /* 箭头大小 */
-        float lineWidth = 2, /* 线宽 */
-        bool isSetPen = true /* 是否需要设置画笔 */);
+                   const QPointF &start,
+                   const QPointF &end,
+                   const QColor &color,
+                   float arrowSize = 8, /* 箭头大小 */
+                   float lineWidth = 2, /* 线宽 */
+                   bool isSetPen = true /* 是否需要设置画笔 */);
     // 画空心文字
     void drawHollowFont(QPainter &qp,
-        const QFont &font,
-        const QString &text,
-        const QRect &textRect,
-        const QColor &textColor,
-        const QColor &borderColor = QColor());
+                        const QFont &font,
+                        const QString &text,
+                        const QRect &textRect,
+                        const QColor &textColor,
+                        const QColor &borderColor = QColor());
 
     // 统一样式：设定在主线宽比例下，根据不同条件的显示修改（isFirstInArray_，isRef_ ）
     float getLineWidth(double width);

@@ -939,13 +939,13 @@ bool UiRoiRectangle::handleEditEvents(QEvent *event) {
             return false;
         }
         case RectangleState::DraggingMove: {
-            return handleMoveEvents(event);
+            return handleMoveEvent(event);
         }
         case RectangleState::DraggingRotate: {
-            return handleRotateEvents(event);
+            return handleRotateEvent(event);
         }
         case RectangleState::DraggingResize: {
-            return handleResizeEvents(event);
+            return handleResizeEvent(event);
         }
         default: {
             return false;
@@ -966,7 +966,7 @@ void UiRoiRectangle::runRotate() {
 // ==================================================
 // 函数内部完整处理: 点击进入→鼠标移动更新→释放收尾全流程
 // ==================================================
-bool UiRoiRectangle::handleRotateEvents(QEvent *event) {
+bool UiRoiRectangle::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1018,7 +1018,7 @@ void UiRoiRectangle::runMove() {
 // ==================================================
 // 函数内部完整处理: 点击进入→鼠标移动更新→释放收尾全流程
 // ==================================================
-bool UiRoiRectangle::handleMoveEvents(QEvent *event) {
+bool UiRoiRectangle::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -1078,7 +1078,7 @@ void UiRoiRectangle::runResize(Qt::WindowFrameSection edge, const Qt::CursorShap
 // ==================================================
 // 函数内部完整处理: 点击进入→鼠标移动更新→释放收尾全流程
 // ==================================================
-bool UiRoiRectangle::handleResizeEvents(QEvent *event) {
+bool UiRoiRectangle::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 

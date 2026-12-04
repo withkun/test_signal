@@ -70,25 +70,21 @@ public:
 
     void runMove(const cv::Point2f &centerOffset);  // 移动状态
     void runRotate();                           // 旋转状态
-
-    // 尺寸拉伸状态
-    // 参数 mouseDirection:  鼠标所在位置的方向
-    //      isOnOuterBorder: true, 拉伸外圈, false, 拉伸外圈
+    void runDragPie(int pieIndex);
     void runResize(const Qt::CursorShape &mouseDirection, bool isOnOuterBorder);    // 尺寸拉伸状态
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
-    void runDragPie(int pieIndex);
+private:
+    bool handleInitEvents(QEvent *event) override;   // 初始化阶段事件
+    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件
 
     void cancelInit();                          // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
     void finishInit();                          // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
 
-    bool handleInitEvents(QEvent *event) override;   // 初始化阶段事件
-    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件
-
-    bool handleMove(QEvent *event);             // 移动拖拽事件处理
-    bool handleRotate(QEvent *event);           // 旋转拖拽事件处理
-    bool handleResize(QEvent *event);           // 拉伸拖拽事件处理
-    bool handleDragPie(QEvent *event);          // 扇形端点拖拽事件处理
+    bool handleMoveEvent(QEvent *event);             // 移动拖拽事件处理
+    bool handleRotateEvent(QEvent *event);           // 旋转拖拽事件处理
+    bool handleResizeEvent(QEvent *event);           // 拉伸拖拽事件处理
+    bool handleDragPieEvent(QEvent *event);          // 扇形端点拖拽事件处理
 
     void checkSwapInnerOuter();
 
@@ -109,5 +105,4 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
-
 #endif
