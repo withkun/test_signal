@@ -64,9 +64,15 @@ public:
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
-    friend struct EXPORTED RoiEllipse;
-    class Impl;
-    std::unique_ptr<Impl> impl_;
+    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+
+    void cancelInit();
+    void finishInit();
+
+    bool handleMoveEvent(QEvent *event);
+    bool handleRotateEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 
     enum class EllipseState {
         Idle,
@@ -78,14 +84,9 @@ private:
     };
     EllipseState     m_state = EllipseState::Idle;
 
-    bool handleInitEvents(QEvent *event) override;
-    bool handleEditEvents(QEvent *event) override;
-
-    void cancelInit();
-    void finishInit();
-
-    bool handleMoveEvent(QEvent *event);
-    bool handleRotateEvent(QEvent *event);
-    bool handleResizeEvent(QEvent *event);
+private:
+    friend struct EXPORTED RoiEllipse;
+    class Impl;
+    std::unique_ptr<Impl> impl_;
 };
 #endif

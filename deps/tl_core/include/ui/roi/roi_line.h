@@ -61,8 +61,8 @@ public:
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
-    bool handleInitEvents(QEvent *event) override;
-    bool handleEditEvents(QEvent *event) override;
+    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
 
     // ---- 兜底函数 ----
     void cancelInit();                  // 创建失败兜底(非左键取消 → remove)

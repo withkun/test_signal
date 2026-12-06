@@ -47,7 +47,6 @@ public:
     void initialize();
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
-    // 运行状态机
     void runMove();                                 // 移动状态
     void runSelectImageArea();                      // 框选缩放: 等待起点
 

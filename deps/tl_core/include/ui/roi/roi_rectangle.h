@@ -68,6 +68,17 @@ public:
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
+    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+
+    void finishInit(bool success);
+    void cancelInit();
+
+    // 编辑状态事件分发处理函数
+    bool handleMoveEvent(QEvent *event);        // 移动处理
+    bool handleRotateEvent(QEvent *event);      // 旋转处理
+    bool handleResizeEvent(QEvent *event);      // 拉伸处理
+
     enum class RectangleState {
         Idle,               // 编辑主循环
         WaitForCorner,      // 等待首个角点(初始化第一阶段)
@@ -77,17 +88,6 @@ private:
         DraggingResize,     // 拉伸中
     };
     RectangleState m_state = RectangleState::Idle;
-
-    bool handleInitEvents(QEvent *event) override;
-    bool handleEditEvents(QEvent *event) override;
-
-    void finishInit(bool success);
-    void cancelInit();
-
-    // 编辑状态事件分发处理函数
-    bool handleMoveEvent(QEvent *event);        // 移动处理
-    bool handleRotateEvent(QEvent *event);      // 旋转处理
-    bool handleResizeEvent(QEvent *event);      // 拉伸处理
 
 private:
     friend struct EXPORTED RoiRectangle;

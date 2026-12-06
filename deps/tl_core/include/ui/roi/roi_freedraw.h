@@ -71,7 +71,15 @@ private:
     void erasePoint(size_t offset);
     void clearPoints();
 
-    // 状态枚举(switch 分发依据)
+    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+
+    void cancelInit();                               // 创建失败兜底
+    void finishInit();                               // 创建成功兜底
+
+    bool handleMoveEvent(QEvent *event);             // 事件处理
+    bool handleResizeEvent(QEvent *event);           // 事件处理
+
     enum class FreeDrawState {
         Idle,                // 编辑空闲态: 悬停光标, 命中分派
         WaitForFirstPoint,   // 初始化第一阶段: 等待首点(左键开始, 非左键取消)
@@ -81,15 +89,6 @@ private:
         EditingText,         // runModifyText: 编辑标签文字
     };
     FreeDrawState m_state = FreeDrawState::Idle;
-
-    bool handleInitEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
-    bool handleEditEvents(QEvent *event) override;                 // 事件处理: 按 m_state 分发
-
-    void cancelInit();                                             // 创建失败兜底
-    void finishInit();                                             // 创建成功兜底
-
-    bool handleMoveEvent(QEvent *event);                                // 事件处理
-    bool handleResizeEvent(QEvent *event);                              // 事件处理
 
 private:
     friend struct EXPORTED RoiFreeDraw;

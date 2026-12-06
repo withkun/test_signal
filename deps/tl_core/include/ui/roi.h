@@ -101,15 +101,15 @@ public:
 
     // 顶层交互模式: 标识当前 eventFilter 启用哪套事件处理逻辑
     enum class RunMode {
-        Idle,           // 未激活：不接管事件（ROI不可编辑/未加载/已销毁）
-        Init,           // 创建模式：调用runInitialize后进入，启用handleInitEvents处理创建流程
-        Edit            // 编辑模式：创建完成/加载已有ROI后进入，启用handleEditEvents处理所有编辑交互
+        Idle,           // 未激活: 不接管事件(ROI不可编辑/未加载/已销毁)
+        Init,           // 创建模式: 调用runInitialize后进入, 启用handleInitEvents处理创建流程
+        Edit            // 编辑模式: 创建完成/加载已有ROI后进入, 启用handleEditEvents处理所有编辑交互
     };
     RunMode                 run_mode_{RunMode::Idle};
 
 private:
-    virtual bool handleInitEvents(QEvent *event) { return false; }  // 创建阶段事件
-    virtual bool handleEditEvents(QEvent *event) { return false; }  // 编辑阶段事件
+    virtual bool handleInitEvents(QEvent *event) { return false; }  // 创建阶段事件分发
+    virtual bool handleEditEvents(QEvent *event) { return false; }  // 编辑阶段事件分发
 
 protected:
     void newRelativeVarBrowser(QMenu *menuRelativeTo);
