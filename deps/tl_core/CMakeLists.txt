@@ -10,6 +10,19 @@ find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Sql Qml Core Gui Quick QuickWidget
 
 
 set(my_sources
+    include/devices/io_serial_port.h
+    include/devices/io_service.h
+    include/devices/io_tcp_client.h
+    include/devices/io_tcp_server.h
+    include/devices/serial_port_device.h
+    include/devices/tcpip_device.h
+    src/devices/io_serial_port.cpp
+    src/devices/io_service.cpp
+    src/devices/io_tcp_client.cpp
+    src/devices/io_tcp_server.cpp
+    src/devices/serial_port_device.cpp
+    src/devices/tcpip_device.cpp
+
     include/types/image.h
     include/types/widget.h
     src/types/image.cpp
