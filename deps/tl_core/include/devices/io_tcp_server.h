@@ -16,7 +16,7 @@ public:
     void stopService() override;
 
     std::string deviceId() override;
-    // 等待连接（在非IO线程调用）
+    // 等待连接(在非IO线程调用)
     std::vector<std::weak_ptr<IoConnection>> waitConnections(int timeoutMs) override;
     // 取消等待
     void cancel() override;

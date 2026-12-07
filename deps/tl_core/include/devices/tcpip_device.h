@@ -14,7 +14,7 @@ class EXPORTED TcpIpDevice :
     public std::enable_shared_from_this<TcpIpDevice> {
 
 public:
-    DataProperty<bool>        runAsServer_;// false：当作客户端运行，true：当作服务器运行
+    DataProperty<bool>        runAsServer_;// false: 当作客户端运行 / true: 当作服务器运行
     DataProperty<std::string> deviceName_; // 设备名
     DataProperty<std::string> ipAddress_;  // ip 地址
     DataProperty<int>         port_;       // 端口号

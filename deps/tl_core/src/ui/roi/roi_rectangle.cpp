@@ -34,8 +34,7 @@ public:
     EventHolder                         eventHolder_;               // 数据绑定句柄
 
     // runResize 固化参数
-    Qt::CursorShape                     resizeDirection_{Qt::ArrowCursor};
-    Qt::WindowFrameSection              resizeEdge_{Qt::NoSection}; //
+    Qt::WindowFrameSection              initEdge_{Qt::NoSection};   //
     double                              initLeft_{0.};              //
     double                              initRight_{0.};             //
     double                              initTop_{0.};               //
@@ -689,7 +688,7 @@ bool UiRoiRectangle::handleInitEvents(QEvent *event) {
             // 3. 处理鼠标按下: 判定左键/非左键分支(完全照搬原waitMouseButtonPress逻辑)
             if (event->type() == QEvent::MouseButtonPress) {
                 PTD;
-                const QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
 
                 if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
@@ -827,17 +826,10 @@ void UiRoiRectangle::runEdit() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    // 进入常驻编辑状态, 安装事件过滤器接管当前Widget所有事件
-    // this->widget()->removeEventFilter(this);
-    // this->widget()->installEventFilter(this);
-    // 不安装事件过滤器: 事件由 LayerManager 统一分发进来
-
     // 切换顶层模式为编辑模式, eventFilter自动路由到handleEditEvents
     this->widget()->setCursor(Qt::ArrowCursor);
     run_mode_ = RunMode::Edit;
     m_state = RectangleState::Idle;
-
-    LOG_INFO("===> runEdit: {}", impl_->data_->text_);
 }
 
 bool UiRoiRectangle::handleEditEvents(QEvent *event) {
@@ -857,23 +849,22 @@ bool UiRoiRectangle::handleEditEvents(QEvent *event) {
                 if (isOnObject(pos, mouseDirection)) {
                     this->widget()->setCursor(mouseDirection);
                 }
+                return true;
             };
             // 鼠标悬停/移动: 复用原始isOnObject命中测试逻辑, 动态切换光标
             if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
-                onMoving(event);
-                return true;
+                return  onMoving(event);
             }
 
             // 鼠标点击, 根据位置判断进入其他状态
-            // 鼠标按下: 执行命中测试, 命中对应区域后调用对应run函数, 和原始逻辑完全一致
-            if (event->type() == QEvent::MouseButtonPress) {
+            const auto waitMouseButtonPress = [this, layerManager](QEvent *event) {
                 PTD;
-                if (getData()->hasEmptyAttitudes()) {
+                if (this->getData()->hasEmptyAttitudes()) {
                     return false;   // 空姿态就不要操作了
                 }
 
-                const QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent*>(event);
-                if (!mouseEvent) return true;
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false;
 
                 // 获取姿态调整后的位置
                 const auto &data = impl_->data_;
@@ -926,6 +917,10 @@ bool UiRoiRectangle::handleEditEvents(QEvent *event) {
                 // 点击在空白区域恢复默认光标
                 this->widget()->setCursor(Qt::ArrowCursor);
                 return true;
+            };
+            // 鼠标按下: 执行命中测试, 命中对应区域后调用对应run函数, 和原始逻辑完全一致
+            if (event->type() == QEvent::MouseButtonPress) {
+                return waitMouseButtonPress(event);
             }
             return false;
         }
@@ -962,9 +957,9 @@ bool UiRoiRectangle::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    // 2. 鼠标移动: 对应原始waitMouseMove回调的弧度计算逻辑
-    if (event->type() == QEvent::MouseMove) {
-        const QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+    // 1. 鼠标移动: 对应原始waitMouseMove回调的弧度计算逻辑
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         const QPointF pos = this->widgetToImage(mouseEvent->pos());
@@ -980,11 +975,13 @@ bool UiRoiRectangle::handleRotateEvent(QEvent *event) {
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
-
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
-    // 3. 鼠标释放: 对应原始waitMouseButtonRelease + finally块清理逻辑
+    // 2. 鼠标释放: 对应原始waitMouseButtonRelease + finally块清理逻辑
     if (event->type() == QEvent::MouseButtonRelease) {
         this->triggerEvent(BindingData::kCustomEvent, "__rotate__");
         this->widget()->releaseMouse();
@@ -1015,10 +1012,10 @@ bool UiRoiRectangle::handleMoveEvent(QEvent *event) {
     if (!layerManager || !this->widget()) return false;
 
     // 鼠标移动, 移动本组件
-    if (event->type() == QEvent::MouseMove) {
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
         PTD;
-        const QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent*>(event);
-        if (!mouseEvent) return true;
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        if (!mouseEvent) return false;
 
         const QPointF &pos = this->widgetToImage(mouseEvent->pos());
 
@@ -1030,8 +1027,10 @@ bool UiRoiRectangle::handleMoveEvent(QEvent *event) {
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
-
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
     // 3. 鼠标释放: 对应原始waitMouseButtonRelease + finally块清理逻辑
@@ -1059,13 +1058,11 @@ void UiRoiRectangle::runResize(Qt::WindowFrameSection edge, const Qt::CursorShap
     impl_->initRight_  = (center.x() + data->size_->width / 2);
     impl_->initTop_    = (center.y() - data->size_->height / 2);
     impl_->initBottom_ = (center.y() + data->size_->height / 2);
+    impl_->initEdge_   = edge;
 
-    impl_->resizeEdge_ = edge;
-    impl_->resizeDirection_ = mouseDirection;
     m_state = RectangleState::DraggingResize;
-
     layerManager->setFocusedLayerTool(this);
-    this->widget()->grabMouse(impl_->resizeDirection_);
+    this->widget()->grabMouse(getRotatedMouseDirection(data->radian_, mouseDirection));
 }
 
 // ==================================================
@@ -1075,23 +1072,23 @@ bool UiRoiRectangle::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    // 获取姿态调整后的位置
-    const std::shared_ptr<RoiRectangle> &data = impl_->data_;
-    double  &left   = impl_->initLeft_;
-    double  &right  = impl_->initRight_;
-    double  &top    = impl_->initTop_;
-    double  &bottom = impl_->initBottom_;
-
-    // 2. 鼠标移动: 对应原始waitMouseMove回调的边缘缩放计算逻辑
-    if (event->type() == QEvent::MouseMove) {
+    // 1. 鼠标移动: 对应原始waitMouseMove回调的边缘缩放计算逻辑
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
         PTD;
-        const QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
+
+        // 获取姿态调整后的位置
+        const std::shared_ptr<RoiRectangle> &data = impl_->data_;
+        double  &left   = impl_->initLeft_;
+        double  &right  = impl_->initRight_;
+        double  &top    = impl_->initTop_;
+        double  &bottom = impl_->initBottom_;
 
         QPointF pos = qRotatedCoordinate(QPointF(0, 0), widgetToImage(mouseEvent->pos()), -data->radian_);
 
         // 完全复用原始各边缘锚点的尺寸计算逻辑, 无任何修改
-        switch (impl_->resizeEdge_) {
+        switch (impl_->initEdge_) {
             case Qt::LeftSection: {
                 // 仅改变左边
                 left = pos.x();
@@ -1136,9 +1133,7 @@ bool UiRoiRectangle::handleResizeEvent(QEvent *event) {
                 bottom = pos.y();
                 break;
             }
-            default: {
-                break;
-            }
+            default: { break; }
         }
 
         auto onScopeExit = impl_->data_->scopedTriggerSource(Widget::kFromConfigRois);
@@ -1150,12 +1145,15 @@ bool UiRoiRectangle::handleResizeEvent(QEvent *event) {
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
-
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
-    // 3. 鼠标释放: 对应原始waitMouseButtonRelease + finally块清理逻辑, 保留最小尺寸兜底
+    // 2. 鼠标松开: 对应原始waitMouseButtonRelease + finally块清理逻辑, 保留最小尺寸兜底
     if (event->type() == QEvent::MouseButtonRelease) {
+        const std::shared_ptr<RoiRectangle> &data = impl_->data_;
         if (data->size_->width <= 0 && data->size_->height <= 0) {
             data->size_ = cv::Size2f(static_cast<float>(ROI_DEFAULT_MIN_SIZE), ROI_DEFAULT_MIN_SIZE * 2 / 3.0);
         }
@@ -1163,7 +1161,7 @@ bool UiRoiRectangle::handleResizeEvent(QEvent *event) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);
 
-        impl_->resizeEdge_ = Qt::NoSection;
+        impl_->initEdge_ = Qt::NoSection;
         layerManager->setFocusedLayerTool(nullptr);
         m_state = RectangleState::Idle;
         return true;
