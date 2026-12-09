@@ -540,7 +540,7 @@ void UiRoiEllipse::Impl::showPosition() {
 // ============================================================
 // runInitialize: 状态初始化
 // 原流程: grabMouse(Cross) -> 清空半径 -> movingStartPoint 标记 ->
-//         WaitForCenter(圆心跟随鼠标)-> 左键落点 -> DraggingRadius(对角拖拽定半径)->
+//         WaitForCorner(圆心跟随鼠标)-> 左键落点 -> DraggingCorner(对角拖拽定半径)->
 //         释放/按下/双击任一提交 -> finishInit 进入编辑; 非左键取消 -> cancelInit
 // ============================================================
 void UiRoiEllipse::runInitialize() {
