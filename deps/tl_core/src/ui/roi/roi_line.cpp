@@ -31,10 +31,9 @@ public:
     EventHolder                     eventHolder_;               // 数据绑定句柄
 
     // ---- 拖拽缓存 ----
-    QPointF                         dragStartWidgetPos_;
-    QPointF                         dragStartPos;         // runMove/runResize 按下时图像坐标
-    cv::Point2f                     initialStart_;              // runMove 起点快照
-    cv::Point2f                     initialEnd_;                // runMove 终点快照
+    QPointF                         startPos_;                  // runMove/runResize 按下时图像坐标
+    cv::Point2f                     dataStart_;                 // runMove 起点快照
+    cv::Point2f                     dataEnd_;                   // runMove 终点快照
     DataProperty<cv::Point2f>      *resizePoint_{nullptr};      // runResize 被拉伸的端点引用
     bool                            initIsSecondDrag_{false};   // 初始化中是否为第二次拖拽(点击模式后的拖拽)
 
@@ -410,15 +409,16 @@ void UiRoiLine::runInitialize() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    run_mode_ = RunMode::Init;
-    m_state = LineState::WaitForStartPoint;
-    this->widget()->grabMouse(Qt::CrossCursor);
-
     impl_->data_->start_ = cv::Point2f(0, 0);
     impl_->data_->end_   = cv::Point2f(0, 0);
     impl_->movingStartPoint_ = std::make_shared<QPointF>(cv2qt(impl_->data_->start_));
+
+    m_state = LineState::WaitForStartPoint;
+    run_mode_ = RunMode::Init;
+
     layerManager->setFocusedLayerTool(this);
-    impl_->initIsSecondDrag_ = false;
+    this->widget()->grabMouse(Qt::CrossCursor);
+    this->update();
 }
 
 // ============================================================
@@ -433,7 +433,9 @@ bool UiRoiLine::handleInitEvents(QEvent *event) {
     switch (m_state) {
         // 等待左键点击
         case LineState::WaitForStartPoint: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
+                PTD;
                 const QPointF &pos = widgetToImage(getMousePos(event));
                 {
                     auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
@@ -441,36 +443,43 @@ bool UiRoiLine::handleInitEvents(QEvent *event) {
                     impl_->data_->end_ = qt2cv(pos);
                 }
                 this->update();
+
                 // 设定移动中的顶点
                 this->widget()->setCursor(Qt::CrossCursor);
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
+
             if (event->type() == QEvent::MouseButtonPress) {
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return true;
 
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    // 检测鼠标位置落在控件之内
-                    QPoint pos = getMousePos(event);
-                    bool isOnWidget = this->widget()->rect().contains(pos);
-                    if (!isOnWidget) return false;
-
-                    {
-                        auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
-                        impl_->movingStartPoint_ = std::make_shared<QPointF>(widgetToImage(mouseEvent->pos()));
-                        impl_->data_->isInitialized_ = true;
-                    }
-                    this->widget()->setCursor(Qt::SizeFDiagCursor);
-                    impl_->showPosition();
-                    this->update();
-                    m_state = LineState::Dragging;
-                    impl_->initIsSecondDrag_ = false;
-                } else {
+                if (!mouseEvent->buttons().testFlag(Qt::LeftButton)) {
                     // 非左键 → 取消 ROI
                     cancelInit();
+                    return true;
                 }
+
+                // 检测鼠标位置落在控件之内
+                QPoint pos = getMousePos(event);
+                bool isOnWidget = this->widget()->rect().contains(pos);
+                if (!isOnWidget) return false;
+
+                {
+                    auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
+                    impl_->movingStartPoint_ = std::make_shared<QPointF>(widgetToImage(mouseEvent->pos()));
+                    impl_->data_->isInitialized_ = true;
+                }
+                this->widget()->setCursor(Qt::SizeFDiagCursor);
+                impl_->showPosition();
+                this->update();
+                m_state = LineState::Dragging;
+
                 return true;
             }
+
             return false;
         }
 
@@ -486,6 +495,7 @@ bool UiRoiLine::handleInitEvents(QEvent *event) {
                 this->update();
                 return true;
             }
+
             if (event->type() == QEvent::MouseButtonPress ||
                 event->type() == QEvent::MouseButtonRelease ||
                 event->type() == QEvent::MouseButtonDblClick) {
@@ -547,7 +557,6 @@ bool UiRoiLine::handleInitEvents(QEvent *event) {
                     impl_->showPosition();
                     this->update();
                     m_state = LineState::Dragging;
-                    impl_->initIsSecondDrag_ = true;
                 } else {
                     cancelInit();
                 }
@@ -635,6 +644,7 @@ bool UiRoiLine::handleEditEvents(QEvent *event) {
         return true;
     }
 
+    // 鼠标点击, 根据位置判断进入其他状态
     if (event->type() == QEvent::MouseButtonPress) {
         if (getData()->hasEmptyAttitudes())
             return true; // 空姿态就不要操作了
@@ -687,9 +697,9 @@ void UiRoiLine::runMove(const QPointF &startPos) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    impl_->dragStartPos  = startPos;
-    impl_->initialStart_ = impl_->data_->start_;
-    impl_->initialEnd_   = impl_->data_->end_;
+    impl_->startPos_  = startPos;
+    impl_->dataStart_ = impl_->data_->start_;
+    impl_->dataEnd_   = impl_->data_->end_;
     m_state = LineState::DraggingMove;
 
     layerManager->setFocusedLayerTool(this);
@@ -710,11 +720,11 @@ bool UiRoiLine::handleMoveEvent(QEvent *event) {
         if (!mouseEvent) return false;
 
         const QPointF &pos = widgetToImage(mouseEvent->pos());
-        const cv::Point2f &diff = qt2cv(pos - impl_->dragStartPos);
+        const cv::Point2f &diff = qt2cv(pos - impl_->startPos_);
         {
             auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
-            impl_->data_->start_ = impl_->initialStart_ + diff;
-            impl_->data_->end_   = impl_->initialEnd_ + diff;
+            impl_->data_->start_ = impl_->dataStart_ + diff;
+            impl_->data_->end_   = impl_->dataEnd_ + diff;
         }
         layerManager->notifyMove(this);
         impl_->showPosition();
@@ -773,6 +783,8 @@ bool UiRoiLine::handleResizeEvent(QEvent *event) {
         this->update();
         return true;
     }
+
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         impl_->showPosition();
         this->update();

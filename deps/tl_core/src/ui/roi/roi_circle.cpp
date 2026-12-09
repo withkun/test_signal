@@ -31,27 +31,27 @@ public:
     Impl(UiRoiCircle *thiz) : thiz_(thiz) {}
 
     UiRoiCircle                    *thiz_;
-    std::shared_ptr<RoiCircle>      data_;              // 数据对象
-    std::shared_ptr<QPointF>        movingStartPoint_;  // 初始移动起点
-    std::shared_ptr<QRectF>         textRect_;          // 文本显示的位置
-    EventHolder                     eventHolder_;       // 数据绑定句柄
+    std::shared_ptr<RoiCircle>      data_;                      // 数据对象
+    std::shared_ptr<QPointF>        movingStartPoint_;          // 初始移动起点
+    std::shared_ptr<QRectF>         textRect_;                  // 文本显示的位置
+    EventHolder                     eventHolder_;               // 数据绑定句柄
 
     // ==== 拖拽初始属性快照(用于 ESC 取消或基于初始值计算)====
-    cv::Point2f                     initialCenter_;                     // 拖拽开始时的圆心
-    double                          initialOuterRadius_{0};             // 拖拽开始时的外圆半径
-    double                          initialInnerRadius_{0};             // 拖拽开始时的内圆半径
-    double                          initialRadian_{0};                  // 拖拽开始时的旋转角
-    double                          initialPieRadian_{0};               // 拖拽开始时的扇形角
+    cv::Point2f                     initialCenter_;             // 拖拽开始时的圆心
+    double                          initialOuterRadius_{0};     // 拖拽开始时的外圆半径
+    double                          initialInnerRadius_{0};     // 拖拽开始时的内圆半径
+    double                          initialRadian_{0};          // 拖拽开始时的旋转角
+    double                          initialPieRadian_{0};       // 拖拽开始时的扇形角
 
     // ==== 移动状态参数 ====
-    cv::Point2f                     moveCenterOffset_;                  // 移动时鼠标相对圆心的偏移(runMove 缓存)
+    cv::Point2f                     centerOffset_;              // 移动时鼠标相对圆心的偏移(runMove 缓存)
 
     // ==== 拉伸状态参数(runResize 无参版本, 由命中测试写入)====
-    Qt::CursorShape                 resizeDirection_{Qt::ArrowCursor};  // 拉伸方向光标(runResize 缓存)
-    bool                            isOnOuterBorder_{true};             // 是否拉伸外圈(runResize 缓存)
+    Qt::CursorShape                 mouseDirection_{Qt::ArrowCursor};
+    bool                            isOnOuterBorder_{true};     // 是否拉伸外圈(runResize 缓存)
 
     // ==== 扇形拖拽参数 ====
-    int                             pieIndex_{0};                       // 当前拖拽的扇形端点索引(runDragPie 缓存)
+    int                             pieIndex_{0};               // 当前拖拽的扇形端点索引(runDragPie 缓存)
 
     bool isOnHotSpot_rotate(const QPointF &pos) const;
     bool isOnHotSpot_center(const QPointF &pos) const;
@@ -774,13 +774,10 @@ void UiRoiCircle::runInitialize() {
     impl_->data_->pieRadian_ = 0;
     impl_->movingStartPoint_ = std::make_shared<QPointF>(cv2qt(impl_->data_->center_));
 
-    // 进入 WaitForCenter 状态
     m_state  = CircleState::WaitForCenter;
     run_mode_ = RunMode::Init;
 
     layerManager->setFocusedLayerTool(this);
-    layerManager->setInitializingTask(this);
-    this->widget()->setCursor(Qt::CrossCursor);
     this->widget()->grabMouse(Qt::CrossCursor);
     this->update();
 }
@@ -793,8 +790,9 @@ bool UiRoiCircle::handleInitEvents(QEvent *event) {
     switch (m_state) {
         /* ---------- 等待落圆心 ---------- */
         case CircleState::WaitForCenter: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
-                // 圆心跟随鼠标(预显)
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
+                PTD;
                 const QPointF pos = widgetToImage(getMousePos(event));
                 {
                     auto onScopeExit = impl_->data_->scopedTriggerSource(Widget::kFromConfigRois);
@@ -803,8 +801,13 @@ bool UiRoiCircle::handleInitEvents(QEvent *event) {
                 this->widget()->setCursor(Qt::CrossCursor);
                 this->update();
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
-            if (event->type() == QEvent::MouseButtonPress) {
+
+            const auto waitMouseButtonPress = [this](QEvent *event) {
+                PTD;
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
 
@@ -833,13 +836,17 @@ bool UiRoiCircle::handleInitEvents(QEvent *event) {
                     cancelInit();
                 }
                 return true;
+            };
+            if (event->type() == QEvent::MouseButtonPress) {
+                return waitMouseButtonPress(event);
             }
             return false;
         }
 
         /* ---------- 拖拽确定半径 ---------- */
         case CircleState::DraggingRadius: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
                 if (!impl_->movingStartPoint_) return false;
                 const QPointF &pos = widgetToImage(getMousePos(event));
                 {
@@ -854,12 +861,13 @@ bool UiRoiCircle::handleInitEvents(QEvent *event) {
                 impl_->showPosition();
                 this->update();
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
             // 鼠标单击事件处理
-            if (event->type() == QEvent::MouseButtonPress ||
-                event->type() == QEvent::MouseButtonDblClick ||
-                event->type() == QEvent::MouseButtonRelease) {
+            const auto onClicked = [this](QEvent *event) {
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
 
@@ -878,6 +886,11 @@ bool UiRoiCircle::handleInitEvents(QEvent *event) {
                 // 成功兜底: 释放鼠标, 清焦点, 触发 kInit, 进入编辑态
                 finishInit();
                 return true;
+            };
+            if (event->type() == QEvent::MouseButtonPress ||
+                event->type() == QEvent::MouseButtonDblClick ||
+                event->type() == QEvent::MouseButtonRelease) {
+                return onClicked(event);
             }
             return false;
         }
@@ -944,108 +957,116 @@ bool UiRoiCircle::handleEditEvents(QEvent *event) {
     switch (m_state) {
         // ---------- 空闲态: 悬停更新光标, 按下命中分派 ----------
         case CircleState::Idle: {
-            // 移动 → 光标反馈
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
                 QPointF pos = widgetToImage(getMousePos(event));
                 Qt::CursorShape cur = Qt::ArrowCursor;
-                if (isOnObject(pos, cur)) widget()->setCursor(cur);
-                else                      widget()->setCursor(Qt::ArrowCursor);
+                if (isOnObject(pos, cur)) this->widget()->setCursor(cur);
+                else                      this->widget()->setCursor(Qt::ArrowCursor);
                 return false; // 光标反馈不阻断事件传播
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
             if (event->type() != QEvent::MouseButtonPress) return false;
 
-            if (getData()->hasEmptyAttitudes()) return false;
+            // 鼠标点击, 根据位置判断进入其他状态
+            const auto waitMouseButtonPress = [this, layerManager](QEvent *event) {
+                if (getData()->hasEmptyAttitudes()) {
+                    return false;   // 空姿态就不要操作了
+                }
 
-            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-            if (!mouseEvent) return false;
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false;
 
-            const auto &data = impl_->data_;
-            // 命中测试统一用「相对 center 的未旋转坐标」(与原始 isOnObject 保持一致)
-            QPointF imgPos = widgetToImage(mouseEvent->pos());
-            QPointF pos = qRotatedCoordinate(cv2qt(data->center_), imgPos, -data->radian_);
+                // 获取姿态调整后的位置
+                const std::shared_ptr<RoiCircle> &data = impl_->data_;
+                QPointF pos = qRotatedCoordinate(cv2qt(data->center_), widgetToImage(mouseEvent->pos()), -data->radian_);
 
-            int pieIndex = -1;
-            bool onPie = impl_->isOnHotSpot_pie(pos, &pieIndex);
-            float radian = 0;
-            bool onOuter = impl_->isOnOuterBorder(pos, &radian);
-            bool onInner = impl_->isOnInnerBorder(pos, &radian);
+                bool isOnOuterBorder = false;
+                bool isOnInnerBorder = false;
+                int pieIndex = 0;
+                bool isOnHotSpotPie = impl_->isOnHotSpot_pie(pos, &pieIndex);
 
-            // 1) 扇形拖拽点(优先, 避免被边框命中吃掉)
-            if (onPie) {
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                // 1). 扇形拖拽点(优先, 避免被边框命中吃掉)
+                if (isOnHotSpotPie) {
                     runDragPie(pieIndex);
                     return true;
                 }
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+                // 2). 判断是否落在圆周区域(先判断圆周避免缩放到很小没法再放大)
+                else {
+                    float radian = 0;
+                    isOnOuterBorder = impl_->isOnOuterBorder(pos, &radian);
+                    isOnInnerBorder = impl_->isOnInnerBorder(pos, &radian);
+                    if (isOnOuterBorder || isOnInnerBorder) {
+                        if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                            runContextMenu(mouseEvent->pos(), {});
+                            return true;
+                        }
+                        if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                            const auto mouseDirection = radianToDirection(radian + data->radian_);
+                            runResize(mouseDirection, isOnOuterBorder);
+                            return true;
+                        }
+                    }
                 }
-            }
-            // 2) 外/内圆边框 → 拉伸; 右键弹菜单
-            else if (onOuter || onInner) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+
+                if (isOnHotSpotPie || isOnOuterBorder || isOnInnerBorder) {
+                    // 此处代码, 上面已经处理
                 }
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    const auto mouseDirection = radianToDirection(radian + data->radian_);
-                    runResize(mouseDirection, onOuter);
-                    return true;
-                }
-            }
-            // 3) 旋转热点
-            else if (impl_->isOnHotSpot_rotate(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                // 3). 判断是否落在旋转热点区域
+                if (impl_->isOnHotSpot_rotate(pos)) {
                     runRotate();
                     return true;
                 }
-            }
-            // 4) 中心热点 → 整体移动; 右键菜单
-            else if (impl_->isOnHotSpot_center(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+                // 4). 判断是否落在中心热点区域
+                else if (impl_->isOnHotSpot_center(pos)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        cv::Point2f centerOffset = qt2cv(pos) - data->center_;
+                        centerOffset = cvRotatedCoordinate(cv::Point2f(0,0), centerOffset, data->radian_);
+                        runMove(centerOffset);
+                        return true;
+                    }
                 }
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    cv::Point2f centerOffset = qt2cv(pos) - data->center_;
-                    centerOffset = cvRotatedCoordinate(cv::Point2f(0,0), centerOffset, data->radian_);
-                    runMove(centerOffset);
-                    return true;
+                // 5). 判断是否落在标签文字上
+                else if (impl_->isOnHotSpot_text(pos)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        layerManager->setFocusedLayerTool(this);
+                        runModifyText(mouseEvent->pos());
+                        // runModifyText 内部会弹 QLineEdit 并同步事件, 结束后直接回到 Idle
+                        m_state = CircleState::Idle;
+                        layerManager->setFocusedLayerTool(nullptr);
+                        return true;
+                    }
                 }
-            }
-            // 5) 标签文字 → 编辑文本; 右键菜单
-            else if (impl_->isOnHotSpot_text(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+                // 6). 判断是否落在扇形半径上
+                else if (impl_->isOnRadiusBorder(pos, nullptr)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        cv::Point2f centerOffset = qt2cv(pos) - data->center_;
+                        centerOffset = cvRotatedCoordinate(cv::Point2f(0,0), centerOffset, data->radian_);
+                        runMove(centerOffset);
+                        return true;
+                    }
                 }
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    layerManager->setFocusedLayerTool(this);
-                    runModifyText(mouseEvent->pos());
-                    // runModifyText 内部会弹 QLineEdit 并同步事件, 结束后直接回到 Idle
-                    m_state = CircleState::Idle;
-                    layerManager->setFocusedLayerTool(nullptr);
-                    return true;
-                }
-            }
-            // 6) 扇形半径边 → 整体移动; 右键菜单
-            else if (impl_->isOnRadiusBorder(pos, nullptr)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
-                }
-                if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    cv::Point2f centerOffset = qt2cv(pos) - data->center_;
-                    centerOffset = cvRotatedCoordinate(cv::Point2f(0,0), centerOffset, data->radian_);
-                    runMove(centerOffset);
-                    return true;
-                }
-            }
 
-            // 未命中本 ROI
-            this->widget()->setCursor(Qt::ArrowCursor);
-            return false;
+                // 未命中本 ROI
+                this->widget()->setCursor(Qt::ArrowCursor);
+                return false;
+            };
+            return waitMouseButtonPress(event);
         }
 
         /* -------------------- DraggingMove: 整体移动 -------------------- */
@@ -1102,34 +1123,42 @@ bool UiRoiCircle::handleDragPieEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = this->layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+    // 鼠标移动, 旋转本组件
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         const QPointF pos = widgetToImage(mouseEvent->pos());
+        LOG_DEBUG("mouse = {}", mouseEvent->pos());
         {
             auto onScopeExit = impl_->data_->scopedTriggerSource(Widget::kFromConfigRois);
             const std::shared_ptr<RoiCircle> &data = impl_->data_;
             double radian = ::atan2(pos.y() - data->center_->y, pos.x() - data->center_->x);
 
             if (impl_->pieIndex_ == 0) {
-                // 拖拽0号端点(与中心点水平的固定端): 旋转整体 + 补偿扇形角
+                // 拖拽的第0个点(和中心点持平的)
                 double diff = radian - data->radian_;
                 data->radian_ = radian;
                 data->pieRadian_ = radianToNormalRadian(data->pieRadian_ - diff);
             }
             else {
-                // 拖拽1号端点(pieRadian_ 端点): 仅更新扇形角
+                // 拖拽的第1个点(和pieRadian_关联的点)
                 radian = radianToNormalRadian(radian - data->radian_);
                 data->pieRadian_ = radian;
             }
         }
+
+        // 转换为不含姿态调整的位置
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+        return waitMouseMove(event);
     }
 
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);
@@ -1162,27 +1191,35 @@ bool UiRoiCircle::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    QEvent::Type type = event->type();
-
-    if (type == QEvent::MouseMove || type == QEvent::HoverMove) {
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+    // 鼠标移动, 旋转本组件
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         const QPointF pos = widgetToImage(mouseEvent->pos());
+        LOG_DEBUG("mouse = {}", mouseEvent->pos());
         {
             auto onScopeExit = impl_->data_->scopedTriggerSource(Widget::kFromConfigRois);
+
+            // 获取姿态调整后的位置
             const std::shared_ptr<RoiCircle> &data = impl_->data_;
+
             double rotateRadian = getRotateHandleRadian(*data);
             double radian = (::atan2(pos.y() - data->center_->y, pos.x() - data->center_->x) - rotateRadian);
-            data->radian_ = radianToNormalRadian(radian);
+            radian = radianToNormalRadian(radian);
+            data->radian_ = radian;
         }
+
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+        return waitMouseMove(event);
     }
 
-    if (type == QEvent::MouseButtonRelease) {
+    if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);
         layerManager->setFocusedLayerTool(nullptr);
@@ -1205,7 +1242,7 @@ void UiRoiCircle::runMove(const cv::Point2f &centerOffset) {
 
     const auto &data = impl_->data_;
     impl_->initialCenter_ = data->center_;
-    impl_->moveCenterOffset_ = centerOffset;
+    impl_->centerOffset_ = centerOffset;
 
     m_state = CircleState::DraggingMove;
 }
@@ -1215,21 +1252,27 @@ bool UiRoiCircle::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = this->layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+    // 鼠标移动, 移动本组件
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         const QPointF pos = widgetToImage(mouseEvent->pos());
         {
             auto onScopeExit = impl_->data_->scopedTriggerSource(Widget::kFromConfigRois);
-            impl_->data_->center_ = qt2cv(pos) - impl_->moveCenterOffset_;
+            const std::shared_ptr<RoiCircle> &data = impl_->data_;
+            data->center_ = qt2cv(pos) - impl_->centerOffset_;
         }
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+        return waitMouseMove(event);
     }
 
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);
@@ -1253,11 +1296,11 @@ void UiRoiCircle::runResize(const Qt::CursorShape &mouseDirection, bool isOnOute
     impl_->initialCenter_ = data->center_;
     impl_->initialOuterRadius_ = data->outerRadius_;
     impl_->initialInnerRadius_ = data->innerRadius_;
-    impl_->resizeDirection_ = mouseDirection;
+    impl_->mouseDirection_ = mouseDirection;
     impl_->isOnOuterBorder_  = isOnOuterBorder;
 
     layerManager->setFocusedLayerTool(this);
-    this->widget()->grabMouse(impl_->resizeDirection_);
+    this->widget()->grabMouse(impl_->mouseDirection_);
     m_state = CircleState::DraggingResize;
 }
 
@@ -1268,8 +1311,24 @@ bool UiRoiCircle::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    // 尺寸拉伸状态
-    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+    // 内外圈交叉翻转: 外圆半径小于内圆时交换两者, 并翻转径向方向
+    const auto checkSwapInnerOuter = [=]() {
+        if (impl_->data_->outerRadius_ < impl_->data_->innerRadius_) {
+            double tmp = impl_->data_->innerRadius_;
+            impl_->data_->innerRadius_ = impl_->data_->outerRadius_;
+            impl_->data_->outerRadius_ = tmp;
+
+            if (impl_->data_->radialDirection_ == RoiCircle::kDirectionInner)
+                impl_->data_->radialDirection_ = RoiCircle::kDirectionOuter;
+            else
+                impl_->data_->radialDirection_ = RoiCircle::kDirectionInner;
+
+            impl_->isOnOuterBorder_ = !impl_->isOnOuterBorder_;
+        }
+    };
+
+    // 鼠标移动, 拉伸
+    const auto waitMouseMove = [this, layerManager, checkSwapInnerOuter](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
@@ -1281,25 +1340,33 @@ bool UiRoiCircle::handleResizeEvent(QEvent *event) {
 
             // 传入的 direction 为鼠标显示方向, 与实际圆旋转方向不一致, 需根据旋转角交换横纵
             bool swapHV = (radianToDirection(data->radian_) != Qt::SizeHorCursor);
-            Qt::CursorShape operation = impl_->resizeDirection_;
+            Qt::CursorShape operation = impl_->mouseDirection_;
             if (swapHV) {
                 if (operation == Qt::SizeHorCursor) operation = Qt::SizeVerCursor;
                 else if (operation == Qt::SizeVerCursor) operation = Qt::SizeHorCursor;
             }
 
+            LOG_DEBUG("swapHV = {}, operation = {}", swapHV, (int)operation);
+
             // 保障鼠标尽量在圆周上
             double dx = ::abs(pos.x() - data->center_->x);
             double dy = ::abs(pos.y() - data->center_->y);
-            auto &radiusRef = (impl_->isOnOuterBorder_ ? data->outerRadius_ : data->innerRadius_);
-            radiusRef = ::sqrt(dx*dx + dy*dy);
+            auto &refRadius = (impl_->isOnOuterBorder_ ? data->outerRadius_ : data->innerRadius_);
+            refRadius = ::sqrt(dx*dx + dy*dy);
         }
+
         checkSwapInnerOuter();
+
         layerManager->notifyMove(this);
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove || event->type() == QEvent::HoverMove) {
+        return waitMouseMove(event);
     }
 
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         // 释放前再次检查内外圈翻转
         checkSwapInnerOuter();
@@ -1313,25 +1380,6 @@ bool UiRoiCircle::handleResizeEvent(QEvent *event) {
         return true;
     }
     return false;
-}
-
-// 内外圈交叉翻转: 外圆半径小于内圆时交换两者, 并翻转径向方向
-void UiRoiCircle::checkSwapInnerOuter() {
-    if (impl_->data_->outerRadius_ < impl_->data_->innerRadius_) {
-        double tmp = impl_->data_->innerRadius_;
-        impl_->data_->innerRadius_ = impl_->data_->outerRadius_;
-        impl_->data_->outerRadius_ = tmp;
-
-        if (impl_->data_->radialDirection_ == RoiCircle::kDirectionInner)
-            impl_->data_->radialDirection_ = RoiCircle::kDirectionOuter;
-        else
-            impl_->data_->radialDirection_ = RoiCircle::kDirectionInner;
-
-        impl_->isOnOuterBorder_ = !impl_->isOnOuterBorder_;
-
-        // 同步状态枚举, 避免下次 MouseMove 走错分支
-        m_state = CircleState::DraggingResize;
-    }
 }
 
 // ==================================================

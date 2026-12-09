@@ -24,22 +24,13 @@ public:
     Impl(UiRoiLabelArea *thiz) : thiz_(thiz) {}
 
     UiRoiLabelArea                 *thiz_;
-    std::shared_ptr<RoiLabelArea>   data_;               // 数据对象
-    std::shared_ptr<QPointF>        movingStartPoint_;   // 初始移动起点
-    std::shared_ptr<QRectF>         textRect_;           // 文本显示的位置
-    EventHolder                     eventHolder_;        // 数据绑定句柄
-
-    // ---- 拖拽状态缓存 ----
-    QPointF                         dragStartWidgetPos_;    // 鼠标按下时窗口坐标
-    QPointF                         dragStartImagePos_;     // 鼠标按下时图像坐标
-    QPointF                         initStartImagePos_;     // 初始化对角拖拽起点
-    cv::Size2f                      initialSize_;           // 拖拽开始时的大小快照
-    cv::Point2f                     initialCenter_;         // 拖拽开始时的中心快照
-    double                          initialRadian_{0.0};    // 拖拽开始时的角度快照
+    std::shared_ptr<RoiLabelArea>   data_;                      // 数据对象
+    std::shared_ptr<QPointF>        movingStartPoint_;          // 初始移动起点
+    std::shared_ptr<QRectF>         textRect_;                  // 文本显示的位置
+    EventHolder                     eventHolder_;               // 数据绑定句柄
 
     // runResize 参数(按下时命中测试确定, 存为成员)
     Qt::WindowFrameSection          resizeEdge_{Qt::NoSection};
-    Qt::CursorShape                 resizeDirection_{Qt::ArrowCursor};
     // 旋转后的 left/right/top/bottom 初始边界(局部坐标系)
     double                          Left_{0}, Right_{0}, Top_{0}, Bottom_{0};
 
@@ -566,17 +557,16 @@ void UiRoiLabelArea::runInitialize() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    this->widget()->grabMouse(Qt::CrossCursor);
     impl_->data_->size_ = cv::Size2f(0, 0);
     impl_->data_->center_ = cv::Point2f(0, 0);
     impl_->movingStartPoint_ = std::make_shared<QPointF>(cv2qt(impl_->data_->center_));
 
-    run_mode_ = RunMode::Init;
     m_state = LabelAreaState::WaitForFirstPoint;
+    run_mode_ = RunMode::Init;
 
-    this->widget()->grabMouse(Qt::CrossCursor);
-    this->widget()->setCursor(Qt::CrossCursor);
     layerManager->setFocusedLayerTool(this);
+    this->widget()->grabMouse(Qt::CrossCursor);
+    this->update();
 }
 
 // ====================================================================
@@ -589,6 +579,7 @@ bool UiRoiLabelArea::handleInitEvents(QEvent *event) {
     switch (m_state) {
         case LabelAreaState::WaitForFirstPoint: {
             if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                PTD;
                 QPointF pos = widgetToImage(getMousePos(event));
                 auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
                 impl_->data_->center_ = qt2cv(pos);
@@ -599,6 +590,7 @@ bool UiRoiLabelArea::handleInitEvents(QEvent *event) {
             }
 
             if (event->type() == QEvent::MouseButtonPress) {
+                PTD;
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
 
@@ -607,16 +599,16 @@ bool UiRoiLabelArea::handleInitEvents(QEvent *event) {
                     QPoint pos = getMousePos(event);
                     bool isOnWidget = this->widget()->rect().contains(pos);
                     if (!isOnWidget) return false;
+
                     // 左键落定首点, 进入阶段2(对角拖拽)
                     auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
-                    impl_->initStartImagePos_ = widgetToImage(mouseEvent->pos());
-                    impl_->movingStartPoint_ = std::make_shared<QPointF>(impl_->initStartImagePos_);
+                    impl_->movingStartPoint_ = std::make_shared<QPointF>(widgetToImage(mouseEvent->pos()));
                     impl_->data_->isInitialized_ = true;
-                    impl_->data_->center_ = qt2cv(impl_->initStartImagePos_);
+                    impl_->data_->center_ = qt2cv(*impl_->movingStartPoint_);
                     impl_->data_->size_ = { 0, 0 };
-                    m_state = LabelAreaState::DraggingCorner;
                     this->widget()->setCursor(Qt::SizeFDiagCursor);
                     impl_->showPosition();
+                    m_state = LabelAreaState::DraggingCorner;
                     this->update();
                 } else {
                     // 非左键 → 取消创建
@@ -649,6 +641,8 @@ bool UiRoiLabelArea::handleInitEvents(QEvent *event) {
                 this->update();
                 return true;
             }
+
+            // 鼠标单击事件处理
             if (event->type() == QEvent::MouseButtonPress ||
                 event->type() == QEvent::MouseButtonRelease ||
                 event->type() == QEvent::MouseButtonDblClick) {
@@ -689,7 +683,6 @@ void UiRoiLabelArea::finishInit() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    impl_->movingStartPoint_.reset();
     this->widget()->releaseMouse();
     this->widget()->setCursor(Qt::ArrowCursor);
 
@@ -713,7 +706,6 @@ void UiRoiLabelArea::cancelInit() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    impl_->movingStartPoint_.reset();
     this->widget()->releaseMouse();
     this->widget()->setCursor(Qt::ArrowCursor);
 
@@ -741,20 +733,21 @@ bool UiRoiLabelArea::handleEditEvents(QEvent *event) {
     switch (m_state) {
         case LabelAreaState::Idle: {
             if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                PTD;
                 QPointF pos = widgetToImage(getMousePos(event));
+
                 // 判断是否落在周边区域(先判断周边避免缩放到很小没法再放大)
                 Qt::CursorShape mouseDirection = Qt::ArrowCursor;
                 if (isOnObject(pos, mouseDirection)) {
                     this->widget()->setCursor(mouseDirection);
-                } else {
-                    this->widget()->setCursor(Qt::ArrowCursor);
                 }
                 return true;
             }
 
+            // 鼠标点击, 根据位置判断进入其他状态
             if (event->type() != QEvent::MouseButtonPress) return false;
 
-            QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
             if (!mouseEvent) return false;
 
             if (getData()->hasEmptyAttitudes()) return false;
@@ -830,8 +823,6 @@ void UiRoiLabelArea::runRotate() {
     if (!layerManager || !this->widget()) return;
 
     layerManager->setFocusedLayerTool(this);
-    impl_->dragStartWidgetPos_ = widget()->mapFromGlobal(QCursor::pos());
-    impl_->initialRadian_ = impl_->data_->radian_;
     m_state = LabelAreaState::DraggingRotate;
     this->widget()->grabMouse(Qt::ClosedHandCursor);
 }
@@ -846,7 +837,7 @@ bool UiRoiLabelArea::handleRotateEvent(QEvent *event) {
 
     if (event->type() == QEvent::MouseMove) {
         // 鼠标移动, 旋转本组件
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
@@ -884,9 +875,6 @@ void UiRoiLabelArea::runMove() {
     if (!layerManager || !this->widget()) return;
 
     layerManager->setFocusedLayerTool(this);
-    impl_->dragStartWidgetPos_ = widget()->mapFromGlobal(QCursor::pos());
-    impl_->dragStartImagePos_ = widgetToImage(impl_->dragStartWidgetPos_);
-    impl_->initialCenter_ = impl_->data_->center_;
     m_state = LabelAreaState::DraggingMove;
     this->widget()->grabMouse(Qt::SizeAllCursor);
 }
@@ -900,7 +888,7 @@ bool UiRoiLabelArea::handleMoveEvent(QEvent *event) {
 
     if (event->type() == QEvent::MouseMove) {
         // 鼠标移动, 移动本组件
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
@@ -936,10 +924,6 @@ void UiRoiLabelArea::runResize(Qt::WindowFrameSection edge, const Qt::CursorShap
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    impl_->resizeEdge_ = edge;
-    impl_->resizeDirection_ = mouseDirection;
-    layerManager->setFocusedLayerTool(this);
-
     // 获取姿态调整后的位置
     const std::shared_ptr<RoiLabelArea> &data = impl_->data_;
     QPointF center = qRotatedCoordinate(QPointF(0, 0), cv2qt(data->center_), -data->radian_);
@@ -947,11 +931,14 @@ void UiRoiLabelArea::runResize(Qt::WindowFrameSection edge, const Qt::CursorShap
     impl_->Right_  = center.x() + data->size_->width / 2;
     impl_->Top_    = center.y() - data->size_->height / 2;
     impl_->Bottom_ = center.y() + data->size_->height / 2;
-    impl_->initialSize_ = data->size_;
+
+    impl_->resizeEdge_ = edge;
+    layerManager->setFocusedLayerTool(this);
+    m_state = LabelAreaState::DraggingResize;
 
     PTD;
-    m_state = LabelAreaState::DraggingResize;
-    this->widget()->grabMouse(getRotatedMouseDirection(data->radian_, impl_->resizeDirection_));
+    // 抓住鼠标
+    this->widget()->grabMouse(getRotatedMouseDirection(data->radian_, mouseDirection));
 }
 
 // ====================================================================
@@ -963,7 +950,8 @@ bool UiRoiLabelArea::handleResizeEvent(QEvent *event) {
 
     if (event->type() == QEvent::MouseMove) {
         // 鼠标移动, 拉伸
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        PTD;
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
         auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);

@@ -3,8 +3,7 @@
 #define INC_ROI_RECTANGLE_H_
 
 #include "../roi.h"
-#include <QCursor>
-#include <QPointF>
+
 
 // 矩形 ROI 区域定义
 struct EXPORTED RoiRectangle : public Roi {
@@ -64,20 +63,19 @@ public:
     void runMove();                         // 移动状态
     void runRotate();                       // 旋转状态
     void runResize(Qt::WindowFrameSection edge, const Qt::CursorShape &mouseDirection); // 尺寸拉伸
-
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
-    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
-    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+    bool handleInitEvents(QEvent *event) override;  // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;  // 编辑阶段事件分发
 
-    void finishInit(bool success);
-    void cancelInit();
+    void cancelInit() override;                     // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
+    void finishInit(bool success);                  // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
 
     // 编辑状态事件分发处理函数
-    bool handleMoveEvent(QEvent *event);        // 移动处理
-    bool handleRotateEvent(QEvent *event);      // 旋转处理
-    bool handleResizeEvent(QEvent *event);      // 拉伸处理
+    bool handleMoveEvent(QEvent *event);            // 移动处理
+    bool handleRotateEvent(QEvent *event);          // 旋转处理
+    bool handleResizeEvent(QEvent *event);          // 拉伸处理
 
     enum class RectangleState {
         Idle,               // 编辑主循环

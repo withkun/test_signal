@@ -3,8 +3,7 @@
 #define INC_ROI_FULLIMAGE_H_
 
 #include "../roi.h"
-#include <QCursor>
-#include <QPointF>
+
 
 #define ZOOM_MIN_PIXEL 5
 #define ZOOM_MIN_VALUE 0.5
@@ -88,6 +87,7 @@ private:
     };
     FullImageState m_state = FullImageState::Idle;
 
+private:
     friend struct EXPORTED RoiFullImage;
     class Impl;
     std::unique_ptr<Impl> impl_;

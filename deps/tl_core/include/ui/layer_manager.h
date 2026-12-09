@@ -96,9 +96,10 @@ public:
 
     // 注册初始任务
     void setInitializingTask(UiLayerTool *task);
-
     // 清除初始任务
-    void clearInitialingTask();
+    void clearInitialingTask(UiLayerTool *task = nullptr);
+    // 清除可能存在的初始化任务.
+    bool cancelInitializingTask();
 
     // 设定某个layerTool组件选中
     void setFocusedLayerTool(UiLayerTool *layerTool);

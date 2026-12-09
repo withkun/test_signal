@@ -5,8 +5,6 @@
 #include "utils/event_holder.h"
 
 #include <QPainter>
-#include <QPainterPath>
-#include <QStyle>
 #include <QKeyEvent>
 #include <QStyleOption>
 
@@ -55,19 +53,19 @@ class UiRoiFullImage::Impl {
 public:
     Impl(UiRoiFullImage *thiz) : thiz_(thiz) {}
 
-    UiRoiFullImage                     *thiz_;
-    std::shared_ptr<RoiFullImage>       data_;              // 数据对象
-    std::shared_ptr<QPointF>            selectStart_;       // 选择开始位置(相对于父窗口的位置)
-    QPointF                             selectEnd_;         // 选择结束位置(相对于父窗口的位置)
-    EventHolder                         eventHolder_;       // 数据绑定句柄
-    EventHolder                         eventHolder2_;      // 事件句柄
+    UiRoiFullImage                 *thiz_;
+    std::shared_ptr<RoiFullImage>   data_;                      // 数据对象
+    std::shared_ptr<QPointF>        selectStart_;               // 选择开始位置(相对于父窗口的位置)
+    QPointF                         selectEnd_;                 // 选择结束位置(相对于父窗口的位置)
+    EventHolder                     eventHolder_;               // 数据绑定句柄
+    EventHolder                     eventHolder2_;              // 事件句柄
 
     // 平移状态缓存(拖拽开始时记录, 避免每帧重复计算)
-    QSizeF                          imageOriginalSize_;     // 进入平移时的图像尺寸快照
-    QSizeF                          imageWindowSize_;       // 进入平移时的窗口尺寸快照
-    QPointF                         imageDragStartPos_;     // runMoving 起点(窗口坐标)
-    QPointF                         imageZoomCenter_;       // 进入平移时的 zoomCenter 快照
-    double                          imageZoomRatio_{1.0};   // 进入平移时的 zoom 快照
+    QSizeF                          imageOriginalSize_;         // 进入平移时的图像尺寸快照
+    QSizeF                          imageWindowSize_;           // 进入平移时的窗口尺寸快照
+    QPointF                         imageDragStartPos_;         // runMoving 起点(窗口坐标)
+    QPointF                         imageZoomCenter_;           // 进入平移时的 zoomCenter 快照
+    double                          imageZoomRatio_{1.0};       // 进入平移时的 zoom 快照
 
     void showPosition(const cv::Point2f *pos);
 
@@ -106,7 +104,7 @@ void RoiFullImage::paint(UiRoi &uiRoi_, QPainter &qp, bool isFirstInGroup, bool 
     (void)isFirstInGroup;
     (void)isDrawHotSpot;
 
-    const auto &uiRoi = static_cast<UiRoiFullImage &>(uiRoi_);
+    UiRoiFullImage &uiRoi = static_cast<UiRoiFullImage &>(uiRoi_);
     // 仅处于移动动态中才画
     if (!uiRoi.impl_->selectStart_) return;
 
@@ -139,7 +137,7 @@ void RoiFullImage::paint(UiRoi &uiRoi_, QPainter &qp, bool isFirstInGroup, bool 
 }
 
 bool RoiFullImage::equals(const Roi &other) const {
-    const auto *otherFullImage = dynamic_cast<RoiFullImage*>(const_cast<Roi*>(&other));
+    RoiFullImage *otherFullImage = dynamic_cast<RoiFullImage*>(const_cast<Roi*>(&other));
     if (otherFullImage == nullptr) {
         return false;
     }
@@ -191,35 +189,38 @@ bool UiRoiFullImage::handleDraggingEvent(QEvent *event) {
 
     // 鼠标移动: 更新zoomCenter(和原waitMouseMove回调逻辑100%一致)
     if (event->type() == QEvent::MouseMove) {
-        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-        if (!mouseEvent) return false;
-
         // 鼠标移动, 移动本组件
-        const QPointF &pos = mouseEvent->pos();
-        const QPointF &imagePos = oldWidgetToImage(pos);
+        const auto waitMouseMove = [this](QEvent *event) {
+            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            if (!mouseEvent) return false;
 
-        LOG_DEBUG("Move from {} => {}", impl_->imageDragStartPos_, pos);
-        LOG_DEBUG("Move from {} => {}", impl_->imageDragStartPos_, imagePos);
-        LOG_DEBUG("Move from {} => {}", imageZoom(), imageZoomCenter());
+            const QPointF &pos = mouseEvent->pos();
+            const QPointF &imagePos = oldWidgetToImage(pos);
 
-        const QPointF &zoomStartPos = imageToZoom(impl_->imageDragStartPos_, impl_->imageOriginalSize_);
-        const QPointF &zoomEndPos = imageToZoom(imagePos, impl_->imageOriginalSize_);
+            LOG_DEBUG("Move from {} => {}", impl_->imageDragStartPos_, pos);
+            LOG_DEBUG("Move from {} => {}", impl_->imageDragStartPos_, imagePos);
+            LOG_DEBUG("Move from {} => {}", imageZoom(), imageZoomCenter());
 
-        // 新的中心位置
-        const QPointF zoomCenter(
-            impl_->imageZoomCenter_.x() - (zoomEndPos.x() - zoomStartPos.x()),
-            impl_->imageZoomCenter_.y() - (zoomEndPos.y() - zoomStartPos.y())
-        );
-        // 调整中心点以避免缩放或移动出界
-        if (impl_->imageOriginalSize_ != QSizeF(0, 0)) {
-            impl_->data_->zoomCenter_ = qt2cv(zoomCenter);
-        }
+            const QPointF &zoomStartPos = imageToZoom(impl_->imageDragStartPos_, impl_->imageOriginalSize_);
+            const QPointF &zoomEndPos = imageToZoom(imagePos, impl_->imageOriginalSize_);
 
-        this->update();
-        return true;
+            // 新的中心位置
+            const QPointF zoomCenter(
+                impl_->imageZoomCenter_.x() - (zoomEndPos.x() - zoomStartPos.x()),
+                impl_->imageZoomCenter_.y() - (zoomEndPos.y() - zoomStartPos.y())
+            );
+            // 调整中心点以避免缩放或移动出界
+            if (impl_->imageOriginalSize_ != QSizeF(0, 0)) {
+                impl_->data_->zoomCenter_ = qt2cv(zoomCenter);
+            }
+
+            this->update();
+            return true;
+        };
+        return waitMouseMove(event);
     }
 
-    // 鼠标释放: 退出拖拽, 回到空闲平移状态(对应原finally块)
+    // 鼠标松开: 退出拖拽, 回到空闲平移状态(对应原finally块)
     if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->setFocusedLayerTool(nullptr);
@@ -378,7 +379,8 @@ bool UiRoiFullImage::handleMoveEvent(QEvent *event) {
             getCursorShape(layerManager->layerTools(), pos, cursorShape, uiLayerTool);
             if (uiLayerTool != nullptr && cursorShape == Qt::PointingHandCursor) {
                 impl_->runMenuLayerTool(uiLayerTool, mouseEvent->pos());
-            } else if (uiLayerTool == nullptr) {
+            }
+            if (uiLayerTool == nullptr) {
                 impl_->runMenu(mouseEvent->pos());
             }
             return true;
@@ -414,15 +416,22 @@ bool UiRoiFullImage::handleSelectingImageArea(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove) {
+    // 鼠标移动, 移动本组件
+    const auto waitMouseMove = [this](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
-        impl_->selectEnd_ = mouseEvent->pos();
+        const QPointF &pos = mouseEvent->pos();
+        this->impl_->selectEnd_ = pos;
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
-    if (event->type() == QEvent::MouseButtonRelease) {
+
+    // 鼠标松开
+    const auto waitMouseButtonRelease = [this](QEvent *event) {
         // 原 doWhile: 鼠标松开 -> doBreak
         if (this->widget()) this->widget()->releaseMouse();
         // 原 finally: setFocusedLayerTool(nullptr)
@@ -431,6 +440,9 @@ bool UiRoiFullImage::handleSelectingImageArea(QEvent *event) {
         applySelectZoomArea();
         runMove();
         return true;
+    };
+    if (event->type() == QEvent::MouseButtonRelease) {
+        return waitMouseButtonRelease(event);
     }
 
     return false;
@@ -473,7 +485,7 @@ bool UiRoiFullImage::handleSelectImageArea(QEvent *event) {
     }
 
     // 左键按下: 记录框选起点, 进入拖拽框选状态(对应原waitMouseButtonPress回调)
-    if (event->type() == QEvent::MouseButtonPress) {
+    const auto waitMouseButtonPress = [this](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
@@ -483,6 +495,9 @@ bool UiRoiFullImage::handleSelectImageArea(QEvent *event) {
             return true;
         }
         return false;
+    };
+    if (event->type() == QEvent::MouseButtonPress) {
+        return waitMouseButtonPress(event);
     }
 
     return false;
@@ -534,6 +549,7 @@ void UiRoiFullImage::applySelectZoomArea() {
         && zoomCenter.y() >= 0 && zoomCenter.y() < 1) {
         impl_->data_->zoom_ = zoom;
         impl_->data_->zoomCenter_ = qt2cv(zoomCenter);
+
         this->update();
     }
 
@@ -548,12 +564,6 @@ void UiRoiFullImage::Impl::runMenuLayerTool(const std::shared_ptr<UiLayerTool> &
     if (!layerManager || !thiz_->widget()) return;
     const ImageController *imageController = layerManager->imageController();
     if (!imageController) return;
-
-    // 延迟执行, 避免事件重入.
-    // QTimer::singleShot(0, widget_, [this] {
-    //
-    //
-    // });
 
     // 1. 构造菜单(和原代码完全一致)
     QMenu menu(thiz_->widget());

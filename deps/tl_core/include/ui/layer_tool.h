@@ -83,8 +83,9 @@ public:
     virtual bool handleEvent(QEvent *event) { return false; }   // 新增统一入口，替代 waitEvent 注册
 
     // 运行状态机
-    virtual void runInitialize() = 0; // 初始绘制状态
-    virtual void runEdit() = 0;       // 绘制完可修改编辑状态
+    virtual void runInitialize() = 0;   // 初始绘制状态
+    virtual void cancelInitialize() {}  // 取消正在进行的初始化
+    virtual void runEdit() = 0;         // 绘制完可修改编辑状态
 
     // 默认的右键菜单
     using FnAddMenu = std::function<void(QAction *, const std::function<void()> &)>;

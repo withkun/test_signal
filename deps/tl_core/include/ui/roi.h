@@ -97,6 +97,8 @@ public:
 
     bool handleEvent(QEvent *event) override;   // 按当前交互模式分流
 
+    void cancelInitialize() override;
+
     std::string             roiType_;    // roi类型
 
     // 顶层交互模式: 标识当前 eventFilter 启用哪套事件处理逻辑
@@ -110,6 +112,7 @@ public:
 private:
     virtual bool handleInitEvents(QEvent *event) { return false; }  // 创建阶段事件分发
     virtual bool handleEditEvents(QEvent *event) { return false; }  // 编辑阶段事件分发
+    virtual void cancelInit() {}
 
 protected:
     void newRelativeVarBrowser(QMenu *menuRelativeTo);

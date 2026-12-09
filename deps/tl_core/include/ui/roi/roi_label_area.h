@@ -3,8 +3,7 @@
 #define INC_ROI_LABEL_AREA_H_
 
 #include "../roi.h"
-#include <QCursor>
-#include <QPointF>
+
 
 // 矩形 ROI 区域定义
 struct EXPORTED RoiLabelArea : public Roi {
@@ -52,7 +51,6 @@ public:
     bool isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) override;
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
-    // 运行状态机
     void runInitialize() override;          // 初始状态, 自由绘制
     void runEdit() override;                // 绘制完可编辑状态
 
@@ -62,18 +60,16 @@ public:
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
-    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
-    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+    bool handleInitEvents(QEvent *event) override;  // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;  // 编辑阶段事件分发
 
-    // ---- 创建成功/失败兜底函数 ----
-    void cancelInit();          // 创建失败: remove ROI
-    void finishInit();          // 创建成功: trigger kInit → runEdit
+    void cancelInit() override;                     // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
+    void finishInit();                              // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
 
     bool handleMoveEvent(QEvent *event);
     bool handleRotateEvent(QEvent *event);
     bool handleResizeEvent(QEvent *event);
 
-    // ---- 状态枚举 ----
     enum class LabelAreaState {
         Idle,                // 编辑态: 等待点击分派
         WaitForFirstPoint,   // 初始化阶段1: 跟随鼠标预览圆心
@@ -81,7 +77,6 @@ private:
         DraggingMove,        // 移动中心
         DraggingRotate,      // 旋转
         DraggingResize,      // 边框/顶点拉伸
-        EditingText          // 修改标签文本
     };
     LabelAreaState m_state = LabelAreaState::Idle;
 

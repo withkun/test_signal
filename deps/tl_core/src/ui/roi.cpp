@@ -218,6 +218,10 @@ bool UiRoi::handleEvent(QEvent *event) {
     }
 }
 
+void UiRoi::cancelInitialize() {
+    this->cancelInit();
+}
+
 // ============================================================================
 // runContextMenu: 弹出右键菜单并执行用户选择的菜单项.
 //

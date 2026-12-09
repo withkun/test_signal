@@ -19,25 +19,24 @@ AP_REGISTRATION{
         .property("yRadius", &RoiEllipse::yRadius_);
 }
 
-
 class UiRoiEllipse::Impl {
 public:
     Impl(UiRoiEllipse *thiz) : thiz_(thiz) {}
 
     UiRoiEllipse                   *thiz_;
-    std::shared_ptr<RoiEllipse>     data_;                  // 数据对象
-    std::shared_ptr<QPointF>        movingStartPoint_;      // 初始移动起点
-    std::shared_ptr<QRectF>         textRect_;              // 文本显示的位置
-    EventHolder                     eventHolder_;           // 数据绑定句柄
+    std::shared_ptr<RoiEllipse>     data_;                      // 数据对象
+    std::shared_ptr<QPointF>        movingStartPoint_;          // 初始移动起点
+    std::shared_ptr<QRectF>         textRect_;                  // 文本显示的位置
+    EventHolder                     eventHolder_;               // 数据绑定句柄
 
     // 拖拽起始位置与属性快照(供各子状态使用)
-    cv::Point2f                     initialCenter_;         //
-    double                          initialRadian_{0};      //
-    double                          initialXRadius_{0};     //
-    double                          initialYRadius_{0};     //
+    cv::Point2f                     initialCenter_;             //
+    double                          initialRadian_{0};          //
+    double                          initialXRadius_{0};         //
+    double                          initialYRadius_{0};         //
     Qt::CursorShape                 mouseDirection_{Qt::ArrowCursor}; // 边框命中方向(runResize 无参参数)
 
-    bool isOnHotSpot_text(const QPointF &pos) const;        // 是否落入标签文字上
+    bool isOnHotSpot_text(const QPointF &pos) const;            // 是否落入标签文字上
     bool isOnHotSpot_rotate(const QPointF &pos) const;
     bool isOnHotSpot_center(const QPointF &pos) const;
     bool isOnBorder(const QPointF &pos, float *radian) const;
@@ -548,15 +547,16 @@ void UiRoiEllipse::runInitialize() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    run_mode_ = RunMode::Init;
-    m_state = EllipseState::WaitForCorner;
-
-    this->widget()->grabMouse(Qt::CrossCursor);
     impl_->data_->xRadius_ = 0;
     impl_->data_->yRadius_ = 0;
     impl_->data_->center_ = cv::Point2f(0, 0);
     impl_->movingStartPoint_ = std::make_shared<QPointF>(cv2qt(impl_->data_->center_));
+
+    m_state = EllipseState::WaitForCorner;
+    run_mode_ = RunMode::Init;
+
     layerManager->setFocusedLayerTool(this);
+    this->widget()->grabMouse(Qt::CrossCursor);
     this->update();
 }
 
@@ -568,16 +568,23 @@ bool UiRoiEllipse::handleInitEvents(QEvent *event) {
 
         // ---- 第一阶段: 等待左键落第一点, 圆心/鼠标跟随预览 ----
         case EllipseState::WaitForCorner: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            const auto onMoving = [this](QEvent *event) {
+                PTD;
                 const QPointF &pos = widgetToImage(getMousePos(event));
                 auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
                 impl_->data_->center_ = qt2cv(pos);
+                this->update();
+
                 // 设定移动中的顶点
                 this->widget()->setCursor(Qt::CrossCursor);
-                this->update();
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
-            if (event->type() == QEvent::MouseButtonPress) {
+
+            const auto waitMouseButtonPress = [this](QEvent *event) {
+                PTD;
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return true;
 
@@ -603,13 +610,17 @@ bool UiRoiEllipse::handleInitEvents(QEvent *event) {
                     cancelInit();
                 }
                 return true;
+            };
+            if (event->type() == QEvent::MouseButtonPress) {
+                return waitMouseButtonPress(event);
             }
+
             return false;
         }
 
         // ---- 第二阶段: 对角拖拽确定长/短轴, 释放/按下/双击任一提交 ----
         case EllipseState::DraggingCorner: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            const auto onMoving = [this](QEvent *event) {
                 const QPointF &pos = widgetToImage(getMousePos(event));
 
                 // 设定移动中的顶点
@@ -623,12 +634,13 @@ bool UiRoiEllipse::handleInitEvents(QEvent *event) {
                 impl_->showPosition();
                 this->update();
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
-            if (event->type() == QEvent::MouseButtonPress ||
-                event->type() == QEvent::MouseButtonRelease ||
-                event->type() == QEvent::MouseButtonDblClick) {
-                QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            const auto onClicked = [=](QEvent *event) {
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
                 const QPointF &pos = widgetToImage(mouseEvent->pos());
 
@@ -646,6 +658,11 @@ bool UiRoiEllipse::handleInitEvents(QEvent *event) {
                 this->update();
                 finishInit();
                 return true;
+            };
+            if (event->type() == QEvent::MouseButtonPress ||
+                event->type() == QEvent::MouseButtonRelease ||
+                event->type() == QEvent::MouseButtonDblClick) {
+                return onClicked(event);
             }
             return false;
         }
@@ -707,7 +724,7 @@ void UiRoiEllipse::runEdit() {
 // ============================================================
 // handleEditEvents: 编辑阶段事件处理(switch(m_state) 分发)
 // Idle: 悬停更新光标, 左键/右键命中分派到对应子状态
-// DraggingMove / DraggingRotate / DraggingResize / EditingText: 转给对应 handleXxx
+// DraggingMove / DraggingRotate / DraggingResize: 转给对应 handleXxx
 // ============================================================
 bool UiRoiEllipse::handleEditEvents(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
@@ -716,78 +733,83 @@ bool UiRoiEllipse::handleEditEvents(QEvent *event) {
     switch (m_state) {
         // ---- 空闲态: 悬停更新光标 / 点击分派 ----
         case EllipseState::Idle: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
-                // 鼠标移动, 根据位置设置鼠标形状
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
                 const QPointF &pos = widgetToImage(getMousePos(event));
+
                 // 判断是否落在圆周区域(先判断圆周避免缩放到很小没法再放大)
                 Qt::CursorShape mouseDirection = Qt::ArrowCursor;
                 if (isOnObject(pos, mouseDirection)) {
                     this->widget()->setCursor(mouseDirection);
-                } else {
-                    this->widget()->setCursor(Qt::ArrowCursor);
                 }
-
                 return false;   // 允许其他 ROI 也感知悬停
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
             if (event->type()  != QEvent::MouseButtonPress) return false;
 
-            if (getData()->hasEmptyAttitudes())
-                return false; // 空姿态就不要操作了
+            // 鼠标点击, 根据位置判断进入其他状态
+            const auto waitMouseButtonPress = [this, layerManager](QEvent *event) {
+                if (getData()->hasEmptyAttitudes())
+                    return false; // 空姿态就不要操作了
 
-            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-            if (!mouseEvent) return false; // will goto doWhile
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false; // will goto doWhile
 
-            // 获取姿态调整后的位置
-            const std::shared_ptr<RoiEllipse> &data = impl_->data_;
-            const QPointF &pos = qRotatedCoordinate(cv2qt(data->center_), widgetToImage(mouseEvent->pos()), -data->radian_);
+                // 获取姿态调整后的位置
+                const std::shared_ptr<RoiEllipse> &data = impl_->data_;
+                const QPointF &pos = qRotatedCoordinate(cv2qt(data->center_), widgetToImage(mouseEvent->pos()), -data->radian_);
 
-            // 判断是否落在圆周区域(先判断圆周避免缩放到很小没法再放大)
-            float radian = 0;
-            if (impl_->isOnBorder(pos, &radian)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+                // 判断是否落在圆周区域(先判断圆周避免缩放到很小没法再放大)
+                float radian = 0;
+                if (impl_->isOnBorder(pos, &radian)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        auto mouseDirection = radianToDirection(radian + data->radian_);
+                        runResize(mouseDirection);
+                        return true;
+                    }
                 }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    auto mouseDirection = radianToDirection(radian + data->radian_);
-                    runResize(mouseDirection);
-                    return true;
-                }
-            }
-            // 判断是否落在热点区域
-            else if (impl_->isOnHotSpot_rotate(pos)) {
-                layerManager->setFocusedLayerTool(this);
-                runRotate();
-                return true;
-            }
-            // 判断是否落在中心热点区域
-            else if (impl_->isOnHotSpot_center(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
-                }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                // 判断是否落在热点区域
+                else if (impl_->isOnHotSpot_rotate(pos)) {
                     layerManager->setFocusedLayerTool(this);
-                    runMove();
+                    runRotate();
                     return true;
                 }
-            }
-            // 判断是否落在文字上
-            else if (impl_->isOnHotSpot_text(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
+                // 判断是否落在中心热点区域
+                else if (impl_->isOnHotSpot_center(pos)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        layerManager->setFocusedLayerTool(this);
+                        runMove();
+                        return true;
+                    }
                 }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    layerManager->setFocusedLayerTool(this);
-                    runModifyText(mouseEvent->pos());
-                    return true;
+                // 判断是否落在文字上
+                else if (impl_->isOnHotSpot_text(pos)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        layerManager->setFocusedLayerTool(this);
+                        runModifyText(mouseEvent->pos());
+                        return true;
+                    }
                 }
-            }
 
-            this->widget()->setCursor(Qt::ArrowCursor);
-            return false;
+                this->widget()->setCursor(Qt::ArrowCursor);
+                return false;
+            };
+            return waitMouseButtonPress(event);
         }
 
         case EllipseState::DraggingMove: {
@@ -825,12 +847,13 @@ bool UiRoiEllipse::handleRotateEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove) {
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-        if (!mouseEvent) return true;
+    // 鼠标移动, 旋转本组件
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        if (!mouseEvent) return false;
 
         const QPointF &pos = widgetToImage(mouseEvent->pos());
-        LOG_DEBUG("mouse = {}\n", mouseEvent->pos());
+        LOG_DEBUG("mouse = {}", mouseEvent->pos());
 
         auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
 
@@ -855,6 +878,9 @@ bool UiRoiEllipse::handleRotateEvent(QEvent *event) {
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
     if (event->type() == QEvent::MouseButtonRelease) {
@@ -885,9 +911,10 @@ bool UiRoiEllipse::handleMoveEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove) {
-        QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-        if (!mouseEvent) return true;
+    // 鼠标移动, 移动本组件
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
+        const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+        if (!mouseEvent) return false;
 
         auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
 
@@ -903,8 +930,12 @@ bool UiRoiEllipse::handleMoveEvent(QEvent *event) {
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);
@@ -942,7 +973,8 @@ bool UiRoiEllipse::handleResizeEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
-    if (event->type() == QEvent::MouseMove) {
+    // 鼠标移动, 拉伸
+    const auto waitMouseMove = [this, layerManager](QEvent *event) {
         const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
         if (!mouseEvent) return false;
 
@@ -995,8 +1027,12 @@ bool UiRoiEllipse::handleResizeEvent(QEvent *event) {
         impl_->showPosition();
         this->update();
         return true;
+    };
+    if (event->type() == QEvent::MouseMove) {
+        return waitMouseMove(event);
     }
 
+    // 鼠标松开
     if (event->type() == QEvent::MouseButtonRelease) {
         this->widget()->releaseMouse();
         layerManager->notifyMove(this);

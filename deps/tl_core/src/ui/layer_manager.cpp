@@ -18,7 +18,7 @@ public:
 
     VMap<std::shared_ptr<UiLayerTool>> layerTools_;     // UiLayerTool列表(key为层名，允许重复)
 
-    UiLayerTool        *initializingTask_{nullptr};     // 正在初始绘制中的UiLayerTool任务
+    std::shared_ptr<UiLayerTool> initializingTask_;     // 正在初始绘制中的UiLayerTool任务
     std::shared_ptr<UiLayerTool> focusedLayerTool_;     // 当前获取焦点（并且处理中的）UiLayerTool
 
     QWidget            *widget_{nullptr};               // 关联的窗口对象（widget_ 和 painter_ 二选一）
@@ -64,7 +64,7 @@ LayerManager::LayerManager()
     impl_->isEditable_ = true;
     impl_->isRemoving_ = false;
 
-    auto updateWidget = [=]() {
+    auto updateWidget = [this]() {
         if (!impl_->disableUpdateGui_ && impl_->widget_) {
             this->update();
         }
@@ -130,6 +130,8 @@ void LayerManager::initialize(QPainter *painter, const QSize &imageSize) {
 void LayerManager::close() {
     impl_->disableUpdateGui_ = true;
     qClearTimeout(impl_->deferUpdateTimer_);
+
+    this->cancelInitializingTask();
 
     impl_->closeAllLayers();
 }
@@ -240,11 +242,27 @@ bool LayerManager::dispatchEvent(UiLayerTool *layerTool, QEvent *event) {
 }
 
 void LayerManager::setInitializingTask(UiLayerTool *task) {
-    impl_->initializingTask_ = task;
+    if (task == nullptr) {
+        impl_->initializingTask_ = nullptr;
+        return;
+    }
+    impl_->initializingTask_ =  task->shared_from_this();
 }
 
-void LayerManager::clearInitialingTask() {
-    impl_->initializingTask_ = nullptr;
+void LayerManager::clearInitialingTask(UiLayerTool *task) {
+    if (task == nullptr || impl_->initializingTask_.get() == task) {
+        impl_->initializingTask_.reset();
+    }
+}
+
+bool LayerManager::cancelInitializingTask() {
+    std::shared_ptr<UiLayerTool> task = impl_->initializingTask_;
+    if (task == nullptr) return false;
+
+    impl_->initializingTask_.reset();   // 先摘牌，之后 task->cancelInitialize() 内部再清除也安全
+    task->cancelInitialize();           // 由 UiRoi 覆写并转发到各 ROI 的 cancelInit()
+
+    return true;
 }
 
 // 焦点管理: 设定某个layerTool组件选中
@@ -348,14 +366,19 @@ void LayerManager::Impl::setImageController() {
 }
 
 void LayerManager::runInitialize(UiLayerTool *layerTool) {
-    // 如果有不能取消的任务，退出
-    if (isFocusedOnLayerTool())
-        return;
+    if (layerTool == nullptr) return;
 
-    // 如果有初始化任务未完成，先取消它
-    if (impl_->initializingTask_ != nullptr) {
-        //impl_->initializingTask_->cancelInitialize();
+    // 如果有不能取消的任务, 退出
+    if (isFocusedOnLayerTool()) {
+        return;
     }
+
+    // 如果有初始化任务未完成, 先取消它
+    this->cancelInitializingTask();
+
+    // 登记收回到管理器一处
+    this->setInitializingTask(layerTool);
+
     layerTool->runInitialize();
 }
 
@@ -498,7 +521,6 @@ QRectF LayerManager::imageToWidget(const QRectF &rect) const {
     return QRectF(imageToWidget(rect.topLeft()), imageToWidget(rect.size()));
 }
 
-
 // 窗口距离转成图像距离
 double LayerManager::widgetToImage(double size) const {
     QRectF fullViewRect;     // 图像全图区域: 相对于窗口显示的位置和大小
@@ -561,6 +583,11 @@ size_t LayerManager::Impl::completeRemove(bool isRemoving) {
         removeCount = this->aboutToRemoves_.size();
         for (auto &aboutToRemove : this->aboutToRemoves_) {
             auto it = aboutToRemove.second;
+
+            if (this->initializingTask_ && this->initializingTask_.get() == it->second.get()) {
+                this->initializingTask_.reset();
+            }
+
             this->layerTools_.erase(it);
         }
         this->aboutToRemoves_.clear();

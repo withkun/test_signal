@@ -23,19 +23,19 @@ public:
     Impl(UiRoiFreeDraw *thiz) : thiz_(thiz) {}
 
     UiRoiFreeDraw                  *thiz_;
-    std::shared_ptr<RoiFreeDraw>    data_;              // 数据对象
-    std::shared_ptr<QPointF>        movingPoint_;       // 初始移动中(尚未确定的顶点)
-    std::shared_ptr<QRectF>         textRect_;          // 文本显示的位置
-    EventHolder                     eventHolder_;       // 数据绑定句柄
-    bool                            isPolyline_{false}; // 是否为闭合范围
+    std::shared_ptr<RoiFreeDraw>    data_;                      // 数据对象
+    std::shared_ptr<QPointF>        movingPoint_;               // 初始移动中(尚未确定的顶点)
+    std::shared_ptr<QRectF>         textRect_;                  // 文本显示的位置
+    EventHolder                     eventHolder_;               // 数据绑定句柄
+    bool                            isPolyline_{false};         // 是否为闭合范围
 
-    int                             moveType_{0};       //0-整体移动所有点   1-以质心旋转所有点
+    int                             moveType_{0};               // 0-整体移动所有点 / 1-以质心旋转所有点
 
     // 拖拽 / 初始化缓存(runXxx 进入时写, handleXxx 使用)
-    QPointF                         dragStartImagePos_;   // 鼠标按下图像坐标
-    VList<cv::Point2f>              oldPoints_;           // runMove 起始点快照
-    cv::Point2f                     oldCorner_;           // runResize 起始角点快照
-    size_t                          cornerIndex_{0};      // runResize 当前顶点下标
+    QPointF                         dragStartImagePos_;         // 鼠标按下图像坐标
+    VList<cv::Point2f>              oldPoints_;                 // runMove 起始点快照
+    cv::Point2f                     oldCorner_;                 // runResize 起始角点快照
+    size_t                          cornerIndex_{0};            // runResize 当前顶点下标
 
     // 双击判定(AddingPoints 阶段)
     using Clock = std::chrono::steady_clock::time_point;
@@ -44,7 +44,7 @@ public:
     bool                            hasSingleClickTime_{false};
     bool                            hasDoubleClickTime_{false};
 
-    bool isOnHotSpot_text(const QPointF &pos) const;        // 落入标签文字上
+    bool isOnHotSpot_text(const QPointF &pos) const;            // 落入标签文字上
     bool isOnCorner(const QPointF &pos, size_t *cornerIndex) const;
     bool isOnBorder(const QPointF &pos, size_t *startIndex, size_t *endIndex) const;
     void showPosition();
@@ -616,11 +616,6 @@ void UiRoiFreeDraw::runInitialize() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    this->widget()->grabMouse(Qt::CrossCursor);
-    layerManager->setFocusedLayerTool(this);
-
-    run_mode_ = RunMode::Init;
-    m_state = FreeDrawState::WaitForFirstPoint;
     impl_->hasSingleClickTime_ = false;
     impl_->hasDoubleClickTime_ = false;
     impl_->movingPoint_.reset();
@@ -628,6 +623,13 @@ void UiRoiFreeDraw::runInitialize() {
     // 鼠标双击事件
     impl_->singleClickTime_ = std::make_shared<std::shared_ptr<std::chrono::steady_clock::time_point>>();
     impl_->doubleClickTime_ = std::make_shared<std::shared_ptr<std::chrono::steady_clock::time_point>>();
+
+    m_state = FreeDrawState::WaitForFirstPoint;
+    run_mode_ = RunMode::Init;
+
+    layerManager->setFocusedLayerTool(this);
+    this->widget()->grabMouse(Qt::CrossCursor);
+    this->update();
 }
 
 // ============================================================
@@ -645,7 +647,7 @@ bool UiRoiFreeDraw::handleInitEvents(QEvent *event) {
                 return true;
             }
 
-            if (event->type() == QEvent::MouseButtonPress) {
+            const auto waitMouseButtonPress = [this](QEvent *event) {
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return false;
 
@@ -667,6 +669,9 @@ bool UiRoiFreeDraw::handleInitEvents(QEvent *event) {
                     cancelInit();
                 }
                 return true;
+            };
+            if (event->type() == QEvent::MouseButtonPress) {
+                return waitMouseButtonPress(event);
             }
 
             return false;
@@ -674,19 +679,24 @@ bool UiRoiFreeDraw::handleInitEvents(QEvent *event) {
 
         // ---------- 第二阶段: 逐点添加 ----------
         case FreeDrawState::AddingPoints: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
                 const QPointF &pos = widgetToImage(getMousePos(event));
+
                 // 设定移动中的顶点
                 this->widget()->setCursor(Qt::CrossCursor);
                 this->impl_->movingPoint_ = std::make_shared<QPointF>(pos);
                 impl_->showPosition();
                 this->update();
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
             // 达到三个点以上, 允许绘制结束
-            auto onFinished = [=](QEvent *event) {
-                QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+            auto onFinished = [this](QEvent *event) {
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
                 if (!mouseEvent) return;
 
                 if (impl_->data_->points_.size() < 3) {
@@ -701,6 +711,7 @@ bool UiRoiFreeDraw::handleInitEvents(QEvent *event) {
                 finishInit();
             };
 
+            // 鼠标单击事件处理
             static constexpr int DOUBLE_CLICK_TIME_MS = 500;
             if (event->type() == QEvent::MouseButtonPress) {
                 const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
@@ -728,6 +739,7 @@ bool UiRoiFreeDraw::handleInitEvents(QEvent *event) {
                 }
             }
 
+            // 鼠标双机事件处理
             if (event->type() == QEvent::MouseButtonDblClick) {
                 *impl_->doubleClickTime_ = std::make_shared<std::chrono::steady_clock::time_point>(std::chrono::steady_clock::now());
 
@@ -810,7 +822,7 @@ void UiRoiFreeDraw::runEdit() {
 }
 
 // ============================================================
-// handleEditEvents: switch(m_state) 分发(Idle 悬停命中 / EditingText)
+// handleEditEvents: switch(m_state) 分发(Idle 悬停命中)
 // 拖拽态 DraggingMove / DraggingResize 已在 handleEvent 中直接路由到 handleMove / handleResize
 // ============================================================
 bool UiRoiFreeDraw::handleEditEvents(QEvent *event) {
@@ -821,67 +833,77 @@ bool UiRoiFreeDraw::handleEditEvents(QEvent *event) {
     switch (m_state) {
 
         case FreeDrawState::Idle: {
-            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+            // 鼠标移动, 根据位置设置鼠标形状
+            const auto onMoving = [this](QEvent *event) {
                 const QPointF &pos = widgetToImage(getMousePos(event));
+
                 // 判断是否落在热点区域
                 Qt::CursorShape mouseDirection = Qt::ArrowCursor;
                 if (isOnObject(pos, mouseDirection))
                     this->widget()->setCursor(mouseDirection);
+
                 return true;
+            };
+            if (event->type() == QEvent::HoverMove || event->type() == QEvent::MouseMove) {
+                return onMoving(event);
             }
 
             if (event->type() != QEvent::MouseButtonPress) {
                 return false;
             }
 
-            if (getData()->hasEmptyAttitudes()) {
-                return false; // 空姿态就不要操作了
-            }
+            // 鼠标点击, 根据位置判断进入其他状态
+            const auto waitMouseButtonPress = [this, layerManager](QEvent *event) {
+                if (getData()->hasEmptyAttitudes()) {
+                    return false; // 空姿态就不要操作了
+                }
 
-            QMouseEvent *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-            if (!mouseEvent) return false;
-            QPointF pos = widgetToImage(mouseEvent->pos());
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false;
+                QPointF pos = widgetToImage(mouseEvent->pos());
 
-            // 判断是否落在热点区域
-            size_t cornerIndex = 0;
-            size_t startIndex = 0;
-            size_t endIndex = 0;
-            if (impl_->isOnCorner(pos, &cornerIndex)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runCornerContextMenu(mouseEvent->pos(), cornerIndex);
-                    return true;
+                // 判断是否落在热点区域
+                size_t cornerIndex = 0;
+                size_t startIndex = 0;
+                size_t endIndex = 0;
+                if (impl_->isOnCorner(pos, &cornerIndex)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runCornerContextMenu(mouseEvent->pos(), cornerIndex);
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        runResize(pos, cornerIndex);
+                        return true;
+                    }
                 }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    runResize(pos, cornerIndex);
-                    return true;
+                // 判断是否落在边长区域
+                else if (impl_->isOnBorder(pos, &startIndex, &endIndex)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runBorderContextMenu(mouseEvent->pos(), startIndex, endIndex);
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        runMove(pos);
+                        return true;
+                    }
                 }
-            }
-            // 判断是否落在边长区域
-            else if (impl_->isOnBorder(pos, &startIndex, &endIndex)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runBorderContextMenu(mouseEvent->pos(), startIndex, endIndex);
-                    return true;
+                // 判断是否落在文字上
+                else if (impl_->isOnHotSpot_text(pos)) {
+                    if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
+                        runContextMenu(mouseEvent->pos(), {});
+                        return true;
+                    }
+                    else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
+                        layerManager->setFocusedLayerTool(this);
+                        runModifyText(mouseEvent->pos());
+                        return true;
+                    }
                 }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    runMove(pos);
-                    return true;
-                }
-            }
-            // 判断是否落在文字上
-            else if (impl_->isOnHotSpot_text(pos)) {
-                if (mouseEvent->buttons().testFlag(Qt::RightButton)) {
-                    runContextMenu(mouseEvent->pos(), {});
-                    return true;
-                }
-                else if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
-                    layerManager->setFocusedLayerTool(this);
-                    runModifyText(mouseEvent->pos());
-                    return true;
-                }
-            }
 
-            this->widget()->setCursor(Qt::ArrowCursor);
-            return false;
+                this->widget()->setCursor(Qt::ArrowCursor);
+                return false;
+            };
+            return waitMouseButtonPress(event);
         }
 
         default: {
@@ -973,44 +995,48 @@ bool UiRoiFreeDraw::handleMoveEvent(QEvent *event) {
 
     switch (event->type()) {
         case QEvent::MouseMove: {
-            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-            if (!mouseEvent) return false;
+            // 鼠标移动, 旋转本组件
+            const auto waitMouseMove = [this, layerManager](QEvent *event) {
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false;
 
-            const QPointF &pos = widgetToImage(mouseEvent->pos());
-            auto diff = (pos - impl_->dragStartImagePos_);
+                const QPointF &pos = widgetToImage(mouseEvent->pos());
+                auto diff = (pos - impl_->dragStartImagePos_);
 
-            {
-                auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
-                if (impl_->moveType_ == 0) {
-                    // 整体平移
-                    for (size_t i = 0; i < impl_->data_->points_.size() && i < impl_->oldPoints_.size(); ++i) {
-                        impl_->setPoint(i, cv2qt(impl_->oldPoints_[i]) + diff, false);
+                {
+                    auto onScopeExit = this->data_->scopedTriggerSource(Widget::kFromConfigRois);
+                    if (impl_->moveType_ == 0) {
+                        // 整体平移
+                        for (size_t i = 0; i < impl_->data_->points_.size() && i < impl_->oldPoints_.size(); ++i) {
+                            impl_->setPoint(i, cv2qt(impl_->oldPoints_[i]) + diff, false);
+                        }
                     }
+                    else {
+                        // 质心旋转
+                        std::vector<cv::Point2f> contour;
+                        for (size_t id = 0; id < impl_->data_->points_.size() && id < impl_->oldPoints_.size(); ++id) {
+                            contour.push_back(impl_->oldPoints_[id]);
+                        }
+                        cv::Moments m = cv::moments(contour);
+                        cv::Point2f centroid(m.m10 / m.m00, m.m01 / m.m00);
+
+                        double angle = impl_->calculateAngle(centroid, qt2cv(impl_->dragStartImagePos_), centroid, qt2cv(pos));
+                        std::vector<QPointF> dstpolygon;
+                        impl_->rotatePolygon(contour, centroid, angle, dstpolygon);
+                        for (size_t i = 0; i < dstpolygon.size() && i < impl_->oldPoints_.size(); ++i) {
+                            impl_->setPoint(i, dstpolygon[i], false);
+                        }
+                    }
+
+                    impl_->data_->points_.triggerEvent(BindingData::kEdit);
                 }
-                else {
-                    // 质心旋转
-                    std::vector<cv::Point2f> contour;
-                    for (size_t id = 0; id < impl_->data_->points_.size() && id < impl_->oldPoints_.size(); ++id) {
-                        contour.push_back(impl_->oldPoints_[id]);
-                    }
-                    cv::Moments m = cv::moments(contour);
-                    cv::Point2f centroid(m.m10 / m.m00, m.m01 / m.m00);
 
-                    double angle = impl_->calculateAngle(centroid, qt2cv(impl_->dragStartImagePos_), centroid, qt2cv(pos));
-                    std::vector<QPointF> dstpolygon;
-                    impl_->rotatePolygon(contour, centroid, angle, dstpolygon);
-                    for (size_t i = 0; i < dstpolygon.size() && i < impl_->oldPoints_.size(); ++i) {
-                        impl_->setPoint(i, dstpolygon[i], false);
-                    }
-                }
-
-                impl_->data_->points_.triggerEvent(BindingData::kEdit);
-            }
-
-            layerManager->notifyMove(this);
-            impl_->showPosition();
-            this->update();
-            return true;
+                layerManager->notifyMove(this);
+                impl_->showPosition();
+                this->update();
+                return true;
+            };
+            return waitMouseMove(event);
         }
 
         case QEvent::MouseButtonRelease: {
@@ -1020,6 +1046,7 @@ bool UiRoiFreeDraw::handleMoveEvent(QEvent *event) {
             layerManager->setFocusedLayerTool(nullptr);
             return true;
         }
+
         default: {
             return false;
         }
@@ -1048,20 +1075,25 @@ bool UiRoiFreeDraw::handleResizeEvent(QEvent *event) {
     if (!layerManager || !this->widget()) return false;
 
     switch (event->type()) {
+        // 鼠标移动, 拉伸
         case QEvent::MouseMove: {
-            const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
-            if (!mouseEvent) return false;
+            const auto waitMouseMove = [this, layerManager](QEvent *event) {
+                const auto *mouseEvent = dynamic_cast<QMouseEvent *>(event);
+                if (!mouseEvent) return false;
 
-            const QPointF &pos = widgetToImage(mouseEvent->pos());
-            auto diff = (pos - impl_->dragStartImagePos_);
-            setPoint(impl_->cornerIndex_, cv2qt(impl_->oldCorner_) + diff);
+                const QPointF &pos = widgetToImage(mouseEvent->pos());
+                auto diff = (pos - impl_->dragStartImagePos_);
+                setPoint(impl_->cornerIndex_, cv2qt(impl_->oldCorner_) + diff);
 
-            layerManager->notifyMove(this);
-            impl_->showPosition();
-            this->update();
-            return true;
+                layerManager->notifyMove(this);
+                impl_->showPosition();
+                this->update();
+                return true;
+            };
+            return waitMouseMove(event);
         }
 
+        // 鼠标松开
         case QEvent::MouseButtonRelease: {
             this->widget()->releaseMouse();
             m_state = FreeDrawState::Idle;

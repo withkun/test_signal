@@ -3,7 +3,7 @@
 #define INC_ROI_FREEDRAW_H_
 
 #include "../roi.h"
-#include <QPointF>
+
 
 struct EXPORTED RoiFreeDraw : public Roi {
     // roiType: polygon  封闭连接线
@@ -53,14 +53,11 @@ public:
     bool isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) override;
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
-    // 运行状态机
-    void runInitialize() override;                                 // 初始状态, 自由绘制
-    void runEdit() override;                                       // 绘制完可编辑状态
+    void runInitialize() override;          // 初始状态, 自由绘制
+    void runEdit() override;                // 绘制完可编辑状态
 
-    // ---------- 移动(含整体平移 / 质心旋转, 由 moveType_ 切换)----------
-    void runMove(const QPointF &mousePos);                         // 状态初始化
+    void runMove(const QPointF &mousePos);  // 状态初始化
     void runResize(const QPointF &mousePos, size_t cornerIndex);   // 状态初始化
-
     void runCornerContextMenu(const QPointF &mousePos, size_t cornerIndex);  // 点击连接点时的弹出菜单处理
     void runBorderContextMenu(const QPointF &mousePos, size_t startIndex, size_t endIndex); // 点击边框的弹出菜单处理
 
@@ -71,14 +68,14 @@ private:
     void erasePoint(size_t offset);
     void clearPoints();
 
-    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
-    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+    bool handleInitEvents(QEvent *event) override;  // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;  // 编辑阶段事件分发
 
-    void cancelInit();                               // 创建失败兜底
-    void finishInit();                               // 创建成功兜底
+    void cancelInit() override;                     // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
+    void finishInit();                              // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
 
-    bool handleMoveEvent(QEvent *event);             // 事件处理
-    bool handleResizeEvent(QEvent *event);           // 事件处理
+    bool handleMoveEvent(QEvent *event);
+    bool handleResizeEvent(QEvent *event);
 
     enum class FreeDrawState {
         Idle,                // 编辑空闲态: 悬停光标, 命中分派
@@ -86,7 +83,6 @@ private:
         AddingPoints,        // 初始化第二阶段: 逐点添加, movingPoint 跟随预览
         DraggingMove,        // runMove: 整体平移或质心旋转
         DraggingResize,      // runResize: 拖拽单个顶点
-        EditingText,         // runModifyText: 编辑标签文字
     };
     FreeDrawState m_state = FreeDrawState::Idle;
 

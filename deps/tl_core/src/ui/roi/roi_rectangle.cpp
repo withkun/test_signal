@@ -26,26 +26,25 @@ class UiRoiRectangle::Impl {
 public:
     Impl(UiRoiRectangle *thiz) : thiz_(thiz) { }
 
-    UiRoiRectangle                     *thiz_;
-    std::shared_ptr<RoiRectangle>       data_;                      // 数据对象
-    bool                                isStraightenRect_{false};   // 是否为正交矩形
-    std::shared_ptr<QPointF>            movingStartPoint_;          // 初始移动起点
-    std::shared_ptr<QRectF>             textRect_;                  // 文本显示的位置
-    EventHolder                         eventHolder_;               // 数据绑定句柄
+    UiRoiRectangle                 *thiz_;
+    std::shared_ptr<RoiRectangle>   data_;                      // 数据对象
+    bool                            isStraightenRect_{false};   // 是否为正交矩形
+    std::shared_ptr<QPointF>        movingStartPoint_;          // 初始移动起点
+    std::shared_ptr<QRectF>         textRect_;                  // 文本显示的位置
+    EventHolder                     eventHolder_;               // 数据绑定句柄
 
     // runResize 固化参数
-    Qt::WindowFrameSection              initEdge_{Qt::NoSection};   //
-    double                              initLeft_{0.};              //
-    double                              initRight_{0.};             //
-    double                              initTop_{0.};               //
-    double                              initBottom_{0.};            //
+    Qt::WindowFrameSection          initEdge_{Qt::NoSection};   //
+    double                          initLeft_{0.};              //
+    double                          initRight_{0.};             //
+    double                          initTop_{0.};               //
+    double                          initBottom_{0.};            //
 
-    bool isOnHotSpot_rotate(const QPointF &pos) const;     // 落入旋转柄上
-    bool isOnHotSpot_text(const QPointF &pos) const;       // 落入标签文字上
-    bool isOnHotSpot_center(const QPointF &pos) const;     // 落入区域中心点
-    bool isOnBorder(const QPointF &pos,
-                    Qt::WindowFrameSection *edge,
-                    Qt::CursorShape *mouseDirection) const;// 落入区域边框
+    bool isOnHotSpot_rotate(const QPointF &pos) const;          // 落入旋转柄上
+    bool isOnHotSpot_text(const QPointF &pos) const;            // 落入标签文字上
+    bool isOnHotSpot_center(const QPointF &pos) const;          // 落入区域中心点
+    bool isOnBorder(const QPointF &pos, Qt::WindowFrameSection *edge,
+                    Qt::CursorShape *mouseDirection) const;     // 落入区域边框
 
     void showPosition();
 };
@@ -432,13 +431,11 @@ UiRoiRectangle::UiRoiRectangle(const std::string &roiType, const std::shared_ptr
     //impl_->eventHolder_ += bindDataToObject(static_cast<BindingData *>(this), static_cast<BindingData *>(&impl_->data_->boundVars_), [=]() {}, updateWidget);
 }
 
-
 UiRoiRectangle::~UiRoiRectangle() {
     LOG_DEBUG("delete UiRoiRectangle = {}", this);
     PTD;
     impl_->eventHolder_.clear();
 }
-
 
 bool UiRoiRectangle::isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
@@ -637,26 +634,16 @@ void UiRoiRectangle::runInitialize() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
-    // 全局捕获鼠标, 设置十字光标
-    this->widget()->grabMouse(Qt::CrossCursor);
-
     impl_->data_->size_ = cv::Size2f(0, 0);
     impl_->data_->center_ = cv::Point2f(0, 0);
     impl_->movingStartPoint_ = std::make_shared<QPointF>(cv2qt(impl_->data_->center_));
 
-    // 注册全局聚焦和初始化任务锁, 支持上层强制取消
-    layerManager->setFocusedLayerTool(this);
-    layerManager->setInitializingTask(this);
-
-    // 安装事件过滤器, 接管当前Widget的所有鼠标/键盘事件
-    //this->widget()->installEventFilter(this);
-    // 不安装事件过滤器: 事件由 LayerManager 统一分发进来
-
-    // 进入第一阶段: 等待用户左键点击确定中心点
-    // 切换顶层模式为创建模式, eventFilter自动路由到handleInitEvents
-    run_mode_ = RunMode::Init;
     m_state = RectangleState::WaitForCorner;
-    LOG_INFO("===> runInitialize: {}", impl_->data_->text_);
+    run_mode_ = RunMode::Init;
+
+    layerManager->setFocusedLayerTool(this);
+    this->widget()->grabMouse(Qt::CrossCursor);
+    this->update();
 }
 
 bool UiRoiRectangle::handleInitEvents(QEvent *event) {

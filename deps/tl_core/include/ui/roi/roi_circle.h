@@ -3,8 +3,7 @@
 #define INC_ROI_CIRCLE_H_
 
 #include "../roi.h"
-#include <QCursor>
-#include <QPointF>
+
 
 struct EXPORTED RoiCircle : public Roi {
     RoiCircle();
@@ -64,31 +63,27 @@ public:
     bool isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirection) override;
     void paint(QPainter &qp, bool isDrawHotSpot) override;
 
-    // 运行状态机
-    void runInitialize() override; // 初始状态, 自由绘制
-    void runEdit() override;       // 绘制完可编辑状态
+    void runInitialize() override;          // 初始状态, 自由绘制
+    void runEdit() override;                // 绘制完可编辑状态
 
     void runMove(const cv::Point2f &centerOffset);  // 移动状态
-    void runRotate();                           // 旋转状态
+    void runRotate();                       // 旋转状态
     void runDragPie(int pieIndex);
     void runResize(const Qt::CursorShape &mouseDirection, bool isOnOuterBorder);    // 尺寸拉伸状态
     void runContextMenu(const QPointF &mousePos, const std::function<void(QMenu *, const FnAddMenu &)> &onMenuCreated) override; // 右键菜单
 
 private:
-    bool handleInitEvents(QEvent *event) override;   // 创建阶段事件分发
-    bool handleEditEvents(QEvent *event) override;   // 编辑阶段事件分发
+    bool handleInitEvents(QEvent *event) override;  // 创建阶段事件分发
+    bool handleEditEvents(QEvent *event) override;  // 编辑阶段事件分发
 
-    void cancelInit();                          // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
-    void finishInit();                          // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
+    void cancelInit() override;                     // 创建取消兜底(非左键/中断): 释放资源, 移除 ROI
+    void finishInit();                              // 创建成功兜底: 释放鼠标, 清焦点, 触发kInit, 转入编辑态
 
-    bool handleMoveEvent(QEvent *event);             // 移动拖拽事件处理
-    bool handleRotateEvent(QEvent *event);           // 旋转拖拽事件处理
-    bool handleResizeEvent(QEvent *event);           // 拉伸拖拽事件处理
-    bool handleDragPieEvent(QEvent *event);          // 扇形端点拖拽事件处理
+    bool handleMoveEvent(QEvent *event);            // 移动拖拽事件处理
+    bool handleRotateEvent(QEvent *event);          // 旋转拖拽事件处理
+    bool handleResizeEvent(QEvent *event);          // 拉伸拖拽事件处理
+    bool handleDragPieEvent(QEvent *event);         // 扇形端点拖拽事件处理
 
-    void checkSwapInnerOuter();
-
-    // 状态枚举: 对应原始Promise循环的各阶段
     enum class CircleState {
         Idle,                   // 空闲: 等待进入交互
         WaitForCenter,          // 初始化: 等待点击确定圆心
