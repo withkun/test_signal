@@ -66,7 +66,7 @@ private:
     void runEdit() override;                        // 无编辑场景
 
     void runMoving(const QPointF &startPos);        // 视图平移: 起点取 dragStartWidgetPos_
-    void runSelectingImageArea(const QPointF &startPos);    // 框选缩放: 拖拽中起点取 impl_->selectStart_
+    void runSelectImageDrag(const QPointF &startPos);   // 框选缩放: 拖拽中起点取 impl_->selectStart_
 
     // 框选结束时把选框换算为 zoom_ / zoomCenter_(对应原 then 中的计算)
     void applySelectZoomArea();
@@ -75,8 +75,8 @@ private:
 
     bool handleMoveEvent(QEvent *event);
     bool handleDraggingEvent(QEvent *event);
-    bool handleSelectImageArea(QEvent *event);
-    bool handleSelectingImageArea(QEvent *event);
+    bool handleSelectImageAreaEvent(QEvent *event);
+    bool handleSelectImageDragEvent(QEvent *event);
 
     // 全图 ROI 状态: 与具体 ROI 的 Initializing/Editing 两态无关, 独立维护
     enum class FullImageState {

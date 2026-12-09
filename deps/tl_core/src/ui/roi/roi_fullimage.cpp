@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QKeyEvent>
 #include <QStyleOption>
+#include <ranges>
 
 
 static void roiInitTable(RoiFullImage *roi) {
@@ -29,7 +30,7 @@ RoiFullImage::RoiFullImage(const RoiFullImage &right)
 }
 
 cv::RotatedRect RoiFullImage::minAreaRect() const {
-    return cv::RotatedRect();
+    return {};
 }
 
 // 获取roi区域的图像(超出图像范围的部分, 使用patchBgra填充)
@@ -80,7 +81,7 @@ UiRoiFullImage::UiRoiFullImage(const std::shared_ptr<Roi> &roi)
 
     impl_->data_ = std::dynamic_pointer_cast<RoiFullImage>(data_);
 
-    impl_->eventHolder_ += impl_->data_->zoom_.onChanged([=] {
+    impl_->eventHolder_ += impl_->data_->zoom_.onChanged([this] {
         const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
         if (layerManager) {
             ImageController *imageController = layerManager->imageController();
@@ -242,8 +243,7 @@ static void getCursorShape(
     uiLayerTool = nullptr;
 
     // 判断是否在roi边界和关键点之上
-    for (const auto &item : layerTools) {
-        auto layerTool = item.second;
+    for (const auto &layerTool : layerTools | std::views::values) {
         if (std::dynamic_pointer_cast<UiRoiFullImage>(layerTool)) {
             continue;
         }
@@ -278,8 +278,7 @@ static void getCursorShape(
     }
 
     // 判断其余的姿态
-    for (const auto &item : layerTools) {
-        auto layerTool = item.second;
+    for (const auto &layerTool : layerTools | std::views::values) {
         if (std::dynamic_pointer_cast<UiRoiFullImage>(layerTool)) {
             continue;
         }
@@ -392,10 +391,10 @@ bool UiRoiFullImage::handleMoveEvent(QEvent *event) {
 }
 
 // ============================================================
-// runSelectingImageArea: 进入"框选缩放: 拖拽中"
+// 进入"框选缩放: 拖拽中"
 // 对应原实现 then 分支: setFocusedLayerTool(this) + doWhile 首句 grabMouse
 // ============================================================
-void UiRoiFullImage::runSelectingImageArea(const QPointF &startPos) {
+void UiRoiFullImage::runSelectImageDrag(const QPointF &startPos) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return;
 
@@ -405,14 +404,14 @@ void UiRoiFullImage::runSelectingImageArea(const QPointF &startPos) {
     m_state = FullImageState::DraggingBox;
 
     layerManager->setFocusedLayerTool(this);
-    this->widget()->setCursor(Qt::SizeBDiagCursor);
+    this->widget()->grabMouse(Qt::SizeBDiagCursor);
     this->update();
 }
 
 // ============================================================
-// handleSelectingImageArea: 框选拖拽中(原 runSelectingImageArea 的 doWhile 循环体)
+// 框选拖拽中(原 runSelectingImageArea 的 doWhile 循环体)
 // ============================================================
-bool UiRoiFullImage::handleSelectingImageArea(QEvent *event) {
+bool UiRoiFullImage::handleSelectImageDragEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -431,7 +430,7 @@ bool UiRoiFullImage::handleSelectingImageArea(QEvent *event) {
     }
 
     // 鼠标松开
-    const auto waitMouseButtonRelease = [this](QEvent *event) {
+    const auto waitMouseButtonRelease = [this, layerManager](QEvent *event) {
         // 原 doWhile: 鼠标松开 -> doBreak
         if (this->widget()) this->widget()->releaseMouse();
         // 原 finally: setFocusedLayerTool(nullptr)
@@ -449,9 +448,10 @@ bool UiRoiFullImage::handleSelectingImageArea(QEvent *event) {
 }
 
 // ============================================================
-// 接口2: 框选放大模式(原runSelectImageArea重构), 进入"框选缩放: 等待起点"
+// 框选放大模式(原runSelectImageArea重构), 进入"框选缩放: 等待起点"
 // 对应原实现: setCursor(Cross) + selectStart_=nullptr + pendingTask_.reject()
 //            + setFocusedLayerTool(this) + doWhile 等待左键按下
+// 公开入口: 由工具栏 selectButton 触发调用
 // ============================================================
 void UiRoiFullImage::runSelectImageArea() {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
@@ -472,9 +472,9 @@ void UiRoiFullImage::runSelectImageArea() {
 }
 
 // ============================================================
-// handleSelectImageArea: 框选等待起点(原 runSelectImageArea 的 doWhile 循环体)
+// 框选等待起点(原 runSelectImageArea 的 doWhile 循环体)
 // ============================================================
-bool UiRoiFullImage::handleSelectImageArea(QEvent *event) {
+bool UiRoiFullImage::handleSelectImageAreaEvent(QEvent *event) {
     const std::shared_ptr<LayerManager> layerManager = layerManager_.lock();
     if (!layerManager || !this->widget()) return false;
 
@@ -491,7 +491,7 @@ bool UiRoiFullImage::handleSelectImageArea(QEvent *event) {
 
         if (mouseEvent->buttons().testFlag(Qt::LeftButton)) {
             // 开始框选
-            runSelectingImageArea(mouseEvent->pos());
+            runSelectImageDrag(mouseEvent->pos());
             return true;
         }
         return false;
@@ -675,7 +675,7 @@ void UiRoiFullImage::Impl::runMenu(const QPoint &pos) {
     for (const std::shared_ptr<Roi> &roi0 : rois0) {
         // 删除菜单处理
         const RoiFactory *roiFactory = UiRoi::getRoiFactory(roi0->roiType_);
-        QAction *actionRemove = nullptr;
+        QAction *actionRemove;
         if (roiFactory != nullptr) {
             actionRemove = menuRois->addAction(QIcon(QPixmap(roiFactory->iconFile_)),
                                                QObject::tr("%1: %2")
@@ -689,7 +689,7 @@ void UiRoiFullImage::Impl::runMenu(const QPoint &pos) {
         actionRemove->setData(QVariant::fromValue(std::weak_ptr(roi0)));
 
         // hover高亮逻辑保留, 和原代码完全一致
-        QObject::connect(actionRemove, &QAction::hovered, [&, widget, roi0] {
+        QObject::connect(actionRemove, &QAction::hovered, [&, widget, roi0, restoreColor] {
             bool changed = restoreColor(false);
             roi0->color_ = Qt::red;
             if (changed || true) {
@@ -707,7 +707,7 @@ void UiRoiFullImage::Impl::runMenu(const QPoint &pos) {
         auto wRoi0 = chosen->data().value<std::weak_ptr<Roi>>();
         auto roi0 = wRoi0.lock();
         if (roi0) {
-            int res = 0;
+            int res;
             if (widget->hasEmptyAttitudes()) {
                 res = QMessageBox::question(imageController, "",
                                             tr("Reference attitude variable was selected, but the set is empty.\n"
@@ -762,10 +762,10 @@ void UiRoiFullImage::runEdit() {
 // ============================================================
 bool UiRoiFullImage::handleEvent(QEvent *event) {
     switch (m_state) {
-        case FullImageState::Idle:            return handleMoveEvent(event);           // runMove / handleDraggingEventshandleDraggingEvents
-        case FullImageState::DraggingMove:    return handleDraggingEvent(event);       // runMoving
-        case FullImageState::WaitForBoxStart: return handleSelectImageArea(event);      // runSelectImageArea
-        case FullImageState::DraggingBox:     return handleSelectingImageArea(event);   // runSelectingImageArea
+        case FullImageState::Idle:            return handleMoveEvent(event);            // runMove / handleDraggingEvents
+        case FullImageState::DraggingMove:    return handleDraggingEvent(event);        // runMoving
+        case FullImageState::WaitForBoxStart: return handleSelectImageAreaEvent(event); // runSelectImageArea
+        case FullImageState::DraggingBox:     return handleSelectImageDragEvent(event); // runSelectImageDrag
         default:                              return false;
     }
 }
@@ -793,7 +793,7 @@ bool UiRoiFullImage::isOnObject(const QPointF &pos, Qt::CursorShape &mouseDirect
 }
 
 void UiRoiFullImage::Impl::showPosition(const cv::Point2f *pos) {
-    const auto getZoom = [=] {
+    const auto getZoom = [this] {
         QSizeF imageOriginalSize = thiz_->imageSize();
         QSizeF windowSize = thiz_->widget()->size();
         QRectF fullViewRect;     // 图像全图区域: 相对于窗口显示的位置和大小
@@ -805,7 +805,7 @@ void UiRoiFullImage::Impl::showPosition(const cv::Point2f *pos) {
             nullptr,
             &fullViewRect);
         double zoom = (double)fullViewRect.width() / (double)imageOriginalSize.width() * 100;
-        return fmt::format("{}={}%", tr("zoom"), (int)(zoom + 0.5));
+        return fmt::format("{}={}%", tr("zoom"), static_cast<int>(zoom + 0.5));
     };
 
     const auto getText = [=] {
@@ -824,20 +824,15 @@ void UiRoiFullImage::Impl::showPosition(const cv::Point2f *pos) {
             return text;
         }
         // 亚像素坐标转变整数坐标
-        int x = (int)pos->x;
-        int y = (int)pos->y;
+        int x = static_cast<int>(pos->x);
+        int y = static_cast<int>(pos->y);
         int w = mat.cols;
         int h = mat.rows;
 
         text += fmt::format(", {}=[{},{}]", tr("image"), w, h);
         text += ", " + getZoom();
 
-        if (x >= 0
-            && x < w
-            && y >= 0
-            && y < h) {
-            cv::Point p{ x,y };
-
+        if (x >= 0 && x < w && y >= 0 && y < h) {
             switch (mat.type()) {
                 case CV_8UC1: {
                     // 单通道图像, 认为是8位灰度图
